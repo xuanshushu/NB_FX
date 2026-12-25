@@ -563,7 +563,6 @@ namespace NBShaders2.Editor.FeatureLevel
             "_SHARED_UV",
             "_SOFTPARTICLES_ON",
             "_SPECULAR_COLOR",
-            "_STENCIL_WITHOUT_PLAYER",
             "_TYFLOW_VAT_ABSOLUTE",
             "_TYFLOW_VAT_RELATIVE",
             "_TYFLOW_VAT_SKIN_PR",
@@ -605,7 +604,6 @@ namespace NBShaders2.Editor.FeatureLevel
             "_SCRIPTABLETIME",
             "_SHARED_UV",
             "_SOFTPARTICLES_ON",
-            "_STENCIL_WITHOUT_PLAYER",
             "_UNSCALETIME",
             "_VERTEX_OFFSET",
             "_VERTEX_OFFSET_MASKMAP");
@@ -671,7 +669,6 @@ namespace NBShaders2.Editor.FeatureLevel
             "_SCREEN_DISTORT_MODE",
             "_SCRIPTABLETIME",
             "_SHARED_UV",
-            "_STENCIL_WITHOUT_PLAYER",
             "_UNSCALETIME",
             "_VERTEX_OFFSET",
             "_VERTEX_OFFSET_MASKMAP");

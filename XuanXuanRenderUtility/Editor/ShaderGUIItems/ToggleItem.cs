@@ -51,8 +51,13 @@ namespace NBShaderEditor
 
         public override void ExecuteReset(bool isCallByParent = false)
         {
+            bool hadMixedValue = PropertyInfo.Property.hasMixedValue;
+            float previousValue = PropertyInfo.Property.floatValue;
             base.ExecuteReset(isCallByParent);
-            _onValueChanged?.Invoke(PropertyInfo.Property.floatValue > 0.5f);
+            if (hadMixedValue || !Mathf.Approximately(previousValue, PropertyInfo.Property.floatValue))
+            {
+                _onValueChanged?.Invoke(PropertyInfo.Property.floatValue > 0.5f);
+            }
         }
     }
 }

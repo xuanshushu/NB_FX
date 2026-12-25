@@ -9,6 +9,7 @@ namespace NBShaderEditor
         private readonly string _label;
         private readonly Func<Material, int> _baseQueueProvider;
         private readonly Func<bool> _isVisible;
+        private readonly Func<Material, bool> _isQueueLockedProvider;
         private int _displayedRenderQueue;
         private bool _displayedMixedQueue;
         private bool _queueLabelInitialized;
@@ -19,13 +20,15 @@ namespace NBShaderEditor
             string propertyName,
             Func<GUIContent> contentProvider,
             Func<Material, int> baseQueueProvider,
-            Func<bool> isVisible = null) : base(rootItem, parentItem)
+            Func<bool> isVisible = null,
+            Func<Material, bool> isQueueLockedProvider = null) : base(rootItem, parentItem)
         {
             PropertyName = propertyName;
             GUIContent content = contentProvider?.Invoke() ?? GUIContent.none;
             _label = content.text;
             _baseQueueProvider = baseQueueProvider ?? (mat => mat != null && mat.shader != null ? mat.shader.renderQueue : 0);
             _isVisible = isVisible;
+            _isQueueLockedProvider = isQueueLockedProvider ?? StencilTestHelper.IsMaterialQueueLockedByStencil;
             GuiContent = new GUIContent(content);
             InitTriggerByChild();
             InitializeQueueBiasFromRenderQueue();
@@ -71,6 +74,11 @@ namespace NBShaderEditor
             ApplyQueueBias();
         }
 
+        private bool IsQueueLocked(Material mat)
+        {
+            return _isQueueLockedProvider != null && _isQueueLockedProvider(mat);
+        }
+
         private void InitializeQueueBiasFromRenderQueue()
         {
             if (RootItem.Mats == null)
@@ -78,16 +86,27 @@ namespace NBShaderEditor
                 return;
             }
 
+            bool changed = false;
             for (int i = 0; i < RootItem.Mats.Count; i++)
             {
                 Material mat = RootItem.Mats[i];
-                if (mat != null && mat.HasProperty(PropertyName))
+                if (mat != null &&
+                    mat.HasProperty(PropertyName) &&
+                    !IsQueueLocked(mat))
                 {
-                    mat.SetFloat(PropertyName, mat.renderQueue - _baseQueueProvider(mat));
+                    float nextBias = mat.renderQueue - _baseQueueProvider(mat);
+                    if (!Mathf.Approximately(mat.GetFloat(PropertyName), nextBias))
+                    {
+                        mat.SetFloat(PropertyName, nextBias);
+                        changed = true;
+                    }
                 }
             }
 
-            RootItem.MatEditor?.Repaint();
+            if (changed)
+            {
+                RootItem.MatEditor?.Repaint();
+            }
         }
 
         private void ApplyQueueBias()
@@ -101,7 +120,7 @@ namespace NBShaderEditor
             for (int i = 0; i < RootItem.Mats.Count; i++)
             {
                 Material mat = RootItem.Mats[i];
-                if (mat != null)
+                if (mat != null && !IsQueueLocked(mat))
                 {
                     mat.renderQueue = _baseQueueProvider(mat) + queueBias;
                 }
@@ -173,7 +192,9 @@ namespace NBShaderEditor
                     continue;
                 }
 
-                float currentQueueBias = mat.renderQueue - _baseQueueProvider(mat);
+                float currentQueueBias = IsQueueLocked(mat) && mat.HasProperty(PropertyName)
+                    ? mat.GetFloat(PropertyName)
+                    : mat.renderQueue - _baseQueueProvider(mat);
                 if (!hasQueueBias)
                 {
                     queueBias = currentQueueBias;

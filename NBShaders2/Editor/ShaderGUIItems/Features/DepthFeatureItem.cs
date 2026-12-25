@@ -11,10 +11,11 @@ namespace NBShaderEditor
             : base(rootItem, parentItem)
         {
             new DepthOutlineFeatureItem(rootItem, this);
-            new ToggleItem(
+            new StencilFeatureToggleItem(
                 rootItem,
                 this,
                 "_DepthDecal_Toggle",
+                NBShaderSyncService.StencilGroupDepthDecal,
                 () => FeatureToggleFoldOutItem.Content("深度贴花"),
                 rootItem.SyncService.ApplyDepthDecalEnabled,
                 FeatureToggleFoldOutItem.TierVisible(

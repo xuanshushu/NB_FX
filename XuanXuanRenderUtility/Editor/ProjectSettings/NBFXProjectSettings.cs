@@ -54,7 +54,42 @@ namespace NBShaderEditor
         [SerializeField]
         private NBFXLanguageMode languageMode = NBFXLanguageMode.FollowEditor;
 
+        [SerializeField]
+        private StencilValuesConfig projectStencilConfig;
+
+        [SerializeField]
+        private string stencilWithoutPlayerKey = string.Empty;
+
         public static NBFXLanguageMode LanguageMode => instance.languageMode;
+
+        public static StencilValuesConfig ProjectStencilConfig => instance.projectStencilConfig;
+
+        public static string StencilWithoutPlayerKey => instance.stencilWithoutPlayerKey;
+
+        public static void SetProjectStencilConfig(StencilValuesConfig config)
+        {
+            if (ReferenceEquals(instance.projectStencilConfig, config))
+            {
+                return;
+            }
+
+            instance.projectStencilConfig = config;
+            instance.Save(true);
+            UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+        }
+
+        public static void SetStencilWithoutPlayerKey(string key)
+        {
+            string normalized = key ?? string.Empty;
+            if (string.Equals(instance.stencilWithoutPlayerKey, normalized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            instance.stencilWithoutPlayerKey = normalized;
+            instance.Save(true);
+            UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+        }
 
         public static void SetLanguageMode(NBFXLanguageMode mode)
         {

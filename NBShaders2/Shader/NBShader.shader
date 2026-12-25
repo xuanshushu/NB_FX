@@ -427,7 +427,6 @@ Shader "Effects/NBShader"
         // [HideInInspector] _ZTestt ("__ztestt", Float) = 4.0//雨轩：注释掉了。。。这是个什么鬼。。。
 	    
         _CustomStencilTest ("__CustomStencilTest-ignore", Float) = 0
-    	_StencilKeyIndex("__StencilKeyIndex-ignore",Float) = 0
         [Enum(UnityEngine.Rendering.CompareFunction)] _StencilComp ("__StencilComp-ignore", Float) = 8
         _Stencil("Stencil ID-ignore", Float) = 0
         [Enum(UnityEngine.Rendering.StencilOp)]_StencilOp("Stencil Operation-ignore", Float) = 0
@@ -679,7 +678,6 @@ Shader "Effects/NBShader"
             #pragma shader_feature_local _PARALLAX_MAPPING
             #pragma shader_feature_local_fragment _OVERRIDE_Z
 
-            #pragma shader_feature_local _STENCIL_WITHOUT_PLAYER
 
             //LIGHTING
 			#pragma shader_feature_local _FX_LIGHT_MODE_UNLIT _FX_LIGHT_MODE_BLINN_PHONG _FX_LIGHT_MODE_HALF_LAMBERT _FX_LIGHT_MODE_PBR _FX_LIGHT_MODE_SIX_WAY 
@@ -814,7 +812,6 @@ Shader "Effects/NBShader"
             #pragma shader_feature_local _PARALLAX_MAPPING
             #pragma shader_feature_local_fragment _OVERRIDE_Z
 
-            #pragma shader_feature_local _STENCIL_WITHOUT_PLAYER
 
             //LIGHTING
 			#pragma shader_feature_local _FX_LIGHT_MODE_UNLIT _FX_LIGHT_MODE_BLINN_PHONG _FX_LIGHT_MODE_HALF_LAMBERT _FX_LIGHT_MODE_PBR _FX_LIGHT_MODE_SIX_WAY 
@@ -1056,7 +1053,6 @@ Shader "Effects/NBShader"
             #pragma shader_feature_local _DISTANCE_FADE
             // #pragma shader_feature_local _PARALLAX_MAPPING
 
-            #pragma shader_feature_local _STENCIL_WITHOUT_PLAYER
 
             //LIGHTING
 			// #pragma shader_feature_local _FX_LIGHT_MODE_UNLIT _FX_LIGHT_MODE_BLINN_PHONG _FX_LIGHT_MODE_HALF_LAMBERT _FX_LIGHT_MODE_PBR _FX_LIGHT_MODE_SIX_WAY 
@@ -1181,7 +1177,6 @@ Shader "Effects/NBShader"
             #pragma shader_feature_local _DISTANCE_FADE
             // #pragma shader_feature_local _PARALLAX_MAPPING
 
-            #pragma shader_feature_local _STENCIL_WITHOUT_PLAYER
 
             //LIGHTING
 			// #pragma shader_feature_local _FX_LIGHT_MODE_UNLIT _FX_LIGHT_MODE_BLINN_PHONG _FX_LIGHT_MODE_HALF_LAMBERT _FX_LIGHT_MODE_PBR _FX_LIGHT_MODE_SIX_WAY 
@@ -1303,7 +1298,6 @@ Shader "Effects/NBShader"
             // #pragma shader_feature_local _DEPTH_DECAL
             // #pragma shader_feature_local _PARALLAX_MAPPING
 
-            #pragma shader_feature_local _STENCIL_WITHOUT_PLAYER
 
             //LIGHTING
 			// #pragma shader_feature_local _FX_LIGHT_MODE_UNLIT _FX_LIGHT_MODE_BLINN_PHONG _FX_LIGHT_MODE_HALF_LAMBERT _FX_LIGHT_MODE_PBR _FX_LIGHT_MODE_SIX_WAY 

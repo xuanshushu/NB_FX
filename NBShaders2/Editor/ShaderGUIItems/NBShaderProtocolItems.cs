@@ -64,11 +64,13 @@ namespace NBShaderEditor
 
             GetRect();
             MaterialProperty property = PropertyInfo.Property;
+            bool controlDisabled = IsControlDisabled();
 
-            bool enabled = property.floatValue > 0.5f;
+            bool enabled = GetDisplayedToggleValue(property);
+            using (new EditorGUI.DisabledScope(controlDisabled))
             using (ParentControlDisabledScope())
             {
-                EditorGUI.showMixedValue = property.hasMixedValue;
+                EditorGUI.showMixedValue = IsToggleMixedValue(property, controlDisabled);
                 EditorGUI.BeginChangeCheck();
                 bool animatedScope = BeginAnimatedPropertyBackground(ControlRect, property);
                 using (new EditorGUIIndentLevelScope(0))
@@ -88,17 +90,26 @@ namespace NBShaderEditor
             Rect foldOutRect = LabelRect;
             foldOutRect.width = Mathf.Max(0f, ControlRect.x - LabelRect.x);
             _foldOutHelper.DrawFoldOut(foldOutRect);
+            using (new EditorGUI.DisabledScope(controlDisabled))
             using (ParentControlDisabledScope())
             {
                 EditorGUI.LabelField(LabelRect, GuiContent, _labelStyle);
             }
 
-            DrawResetButton();
+            using (new EditorGUI.DisabledScope(controlDisabled))
+            {
+                DrawResetButton();
+            }
+
+            if (controlDisabled)
+            {
+                OnDisabledHeaderGUI(ShaderGUINoticePopup.GetToggleHitRect(ControlRect));
+            }
 
             if (_foldOutHelper.BeginFadeGroup())
             {
                 EditorGUI.indentLevel++;
-                using (new InheritedControlDisabledScope(property.hasMixedValue || property.floatValue <= 0.5f))
+                using (new InheritedControlDisabledScope(ShouldDisableChildren(property, controlDisabled)))
                 {
                     DrawBlock();
                 }
@@ -108,10 +119,39 @@ namespace NBShaderEditor
             _foldOutHelper.EndFadedGroup();
         }
 
+        protected virtual bool IsControlDisabled()
+        {
+            return false;
+        }
+
+        protected virtual bool GetDisplayedToggleValue(MaterialProperty property)
+        {
+            return property.floatValue > 0.5f;
+        }
+
+        protected virtual bool IsToggleMixedValue(MaterialProperty property, bool controlDisabled)
+        {
+            return property.hasMixedValue;
+        }
+
+        protected virtual bool ShouldDisableChildren(MaterialProperty property, bool controlDisabled)
+        {
+            return controlDisabled || property.hasMixedValue || property.floatValue <= 0.5f;
+        }
+
+        protected virtual void OnDisabledHeaderGUI(Rect disabledClickRect)
+        {
+        }
+
         public override void ExecuteReset(bool isCallByParent = false)
         {
+            bool hadMixedValue = PropertyInfo.Property.hasMixedValue;
+            float previousValue = PropertyInfo.Property.floatValue;
             base.ExecuteReset(isCallByParent);
-            ApplySideEffects(PropertyInfo.Property.floatValue > 0.5f);
+            if (hadMixedValue || !Mathf.Approximately(previousValue, PropertyInfo.Property.floatValue))
+            {
+                ApplySideEffects(PropertyInfo.Property.floatValue > 0.5f);
+            }
         }
 
         public override void DrawBlock()
@@ -168,6 +208,194 @@ namespace NBShaderEditor
                 },
                 FeatureToggleFoldOutItem.TierVisible(rootItem, keyword, isVisible))
         {
+        }
+    }
+
+    public class StencilFeatureToggleItem : ToggleItem
+    {
+        private readonly NBShaderRootItem _nbRootItem;
+        private readonly string _stencilGroupId;
+        private readonly Func<bool> _visibilityGuard;
+        private readonly bool _showConflictHelpBox;
+
+        public StencilFeatureToggleItem(
+            NBShaderRootItem rootItem,
+            ShaderGUIItem parentItem,
+            string propertyName,
+            string stencilGroupId,
+            Func<GUIContent> contentProvider,
+            Action<bool> onValueChanged = null,
+            Func<bool> isVisible = null,
+            bool showConflictHelpBox = true)
+            : base(
+                rootItem,
+                parentItem,
+                propertyName,
+                contentProvider,
+                onValueChanged,
+                isVisible)
+        {
+            _nbRootItem = rootItem;
+            _stencilGroupId = stencilGroupId;
+            _visibilityGuard = isVisible;
+            _showConflictHelpBox = showConflictHelpBox;
+        }
+
+        public override void OnGUI()
+        {
+            if (_visibilityGuard != null && !_visibilityGuard())
+            {
+                return;
+            }
+
+            bool hasNotice = _nbRootItem.SyncService.TryGetStencilBlockerForFeature(
+                _stencilGroupId,
+                out bool isBlocked,
+                out string message,
+                out bool isConflict);
+
+            using (new EditorGUI.DisabledScope(isBlocked))
+            {
+                base.OnGUI();
+            }
+
+            if (isBlocked && hasNotice)
+            {
+                ShaderGUINoticePopup.HandleClick(
+                    ShaderGUINoticePopup.GetToggleHitRect(ControlRect),
+                    message,
+                    MessageType.Warning);
+            }
+            else if (_showConflictHelpBox && isConflict && hasNotice)
+            {
+                DrawLayoutHelpBox(message, MessageType.Warning);
+            }
+        }
+    }
+
+    public class NBShaderRenderQueueItem : RenderQueueItem
+    {
+        private readonly NBShaderRootItem _nbRootItem;
+
+        public NBShaderRenderQueueItem(
+            NBShaderRootItem rootItem,
+            ShaderGUIItem parentItem,
+            string propertyName,
+            Func<GUIContent> contentProvider,
+            Func<Material, int> baseQueueProvider,
+            Func<bool> isVisible = null)
+            : base(
+                rootItem,
+                parentItem,
+                propertyName,
+                contentProvider,
+                baseQueueProvider,
+                isVisible,
+                mat => rootItem.SyncService.EvaluateStencilState(mat).QueueLocked ||
+                       StencilTestHelper.IsMaterialQueueLockedByStencil(mat))
+        {
+            _nbRootItem = rootItem;
+        }
+
+        public override void OnGUI()
+        {
+            bool queueLocked = _nbRootItem.SyncService.TryGetStencilQueueLockInfo(
+                out string lockedByKey,
+                out int lockedQueue);
+
+            using (new EditorGUI.DisabledScope(queueLocked))
+            {
+                base.OnGUI();
+            }
+
+            if (queueLocked)
+            {
+                string message = NBShaderInspectorLocalization.GetInspectorText(
+                    "ta.renderQueue.lockedByStencil",
+                    $"渲染队列已由模板配置【{lockedByKey}】锁定为 {lockedQueue}。")
+                    .Replace("{0}", lockedByKey)
+                    .Replace("{1}", lockedQueue.ToString());
+                ShaderGUINoticePopup.HandleClick(ControlRect, message, MessageType.Warning);
+            }
+        }
+
+        public override void ExecuteReset(bool isCallByParent = false)
+        {
+            if (_nbRootItem?.Mats == null || _nbRootItem.Mats.Count == 0)
+            {
+                return;
+            }
+
+            bool anyActiveOwner = false;
+            for (int i = 0; i < _nbRootItem.Mats.Count; i++)
+            {
+                Material mat = _nbRootItem.Mats[i];
+                if (mat != null && _nbRootItem.SyncService.EvaluateStencilState(mat).ActiveOwner != null)
+                {
+                    anyActiveOwner = true;
+                    break;
+                }
+            }
+
+            bool anyUnlocked = false;
+            bool allUnlocked = true;
+            for (int i = 0; i < _nbRootItem.Mats.Count; i++)
+            {
+                Material mat = _nbRootItem.Mats[i];
+                if (mat == null)
+                {
+                    continue;
+                }
+
+                StencilTestHelper.StencilSyncResult state = _nbRootItem.SyncService.EvaluateStencilState(mat);
+                bool preserveBias = state.QueueLocked && (!isCallByParent || anyActiveOwner);
+                if (preserveBias)
+                {
+                    allUnlocked = false;
+                }
+                else
+                {
+                    anyUnlocked = true;
+                }
+            }
+
+            if (!anyUnlocked)
+            {
+                return;
+            }
+
+            if (allUnlocked)
+            {
+                base.ExecuteReset(isCallByParent);
+                return;
+            }
+
+            for (int i = 0; i < _nbRootItem.Mats.Count; i++)
+            {
+                Material mat = _nbRootItem.Mats[i];
+                if (mat == null || !mat.HasProperty(PropertyName))
+                {
+                    continue;
+                }
+
+                StencilTestHelper.StencilSyncResult state = _nbRootItem.SyncService.EvaluateStencilState(mat);
+                bool preserveBias = state.QueueLocked && (!isCallByParent || anyActiveOwner);
+                if (preserveBias)
+                {
+                    continue;
+                }
+
+                Undo.RecordObject(mat, "Reset Render Queue Bias");
+                mat.SetFloat(PropertyName, 0f);
+                if (!state.QueueLocked)
+                {
+                    mat.renderQueue = NBShaderSyncService.GetBaseRenderQueue(mat);
+                }
+
+                EditorUtility.SetDirty(mat);
+            }
+
+            CheckIsPropertyModified();
         }
     }
 

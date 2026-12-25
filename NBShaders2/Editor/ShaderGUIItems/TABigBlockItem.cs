@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -7,16 +8,13 @@ namespace NBShaderEditor
 {
     public class TABigBlockItem : BigBlockItem
     {
-        private const string StencilConfigAssetPath = "Packages/com.xuanxuan.nb.fx/XuanXuanRenderUtility/Shader/StencilConfig.asset";
-
         private readonly NBShaderRootItem _nbRootItem;
         private readonly PropertyToggleBlockItem _zOffsetBlock;
         private readonly PropertyToggleBlockItem _overrideZBlock;
         private readonly RenderQueueItem _renderQueueItem;
         private readonly ShaderGUIBitMaskItem _rgbaMaskItem;
-        private readonly PropertyToggleBlockItem _customStencilBlock;
+        private readonly CustomStencilBlockItem _customStencilBlock;
         private readonly BlockItem _keywordBlock;
-        private StencilValuesConfig _stencilValuesConfig;
 
         private static readonly string[] RgbaMaskOptions = { "R", "G", "B", "A" };
 
@@ -52,12 +50,12 @@ namespace NBShaderEditor
                 bold: true);
             AddFloat(rootItem, _overrideZBlock, "_OverrideZValue", "Override Z Value");
 
-            _renderQueueItem = new RenderQueueItem(
+            _renderQueueItem = new NBShaderRenderQueueItem(
                 rootItem,
                 this,
                 "_QueueBias",
                 () => Content("ta.renderQueue", "Queue Bias >> Current"),
-                GetBaseRenderQueue);
+                NBShaderSyncService.GetBaseRenderQueue);
 
             _rgbaMaskItem = new ShaderGUIBitMaskItem(
                 rootItem,
@@ -69,23 +67,7 @@ namespace NBShaderEditor
                 ValidMask = 0xF
             };
 
-            _customStencilBlock = new PropertyToggleBlockItem(
-                rootItem,
-                this,
-                "_CustomStencilTestFoldOut",
-                "_CustomStencilTest",
-                () => Content("ta.customStencil", "Custom Stencil Test"),
-                onValueChanged: OnCustomStencilChanged,
-                bold: true);
-            new StencilConfigKeyItem(rootItem, _customStencilBlock, this);
-            AddFloat(rootItem, _customStencilBlock, "_StencilKeyIndex", "Stencil Config Index");
-            AddFloat(rootItem, _customStencilBlock, "_Stencil", "Stencil Value");
-            AddPopup(rootItem, _customStencilBlock, "_StencilComp", "Stencil Compare", Enum.GetNames(typeof(CompareFunction)));
-            AddPopup(rootItem, _customStencilBlock, "_StencilOp", "Stencil Operation", Enum.GetNames(typeof(StencilOp)));
-            AddPopup(rootItem, _customStencilBlock, "_StencilFail", "Stencil Fail", Enum.GetNames(typeof(StencilOp)));
-            AddPopup(rootItem, _customStencilBlock, "_StencilZFail", "Stencil ZFail", Enum.GetNames(typeof(StencilOp)));
-            AddFloat(rootItem, _customStencilBlock, "_StencilReadMask", "Stencil Read Mask");
-            AddFloat(rootItem, _customStencilBlock, "_StencilWriteMask", "Stencil Write Mask");
+            _customStencilBlock = new CustomStencilBlockItem(rootItem, this);
 
             _keywordBlock = new BlockItem(
                 rootItem,
@@ -121,16 +103,6 @@ namespace NBShaderEditor
             SetFloat("_offsetUnits", 0f);
         }
 
-        private void OnCustomStencilChanged(bool enabled)
-        {
-            if (enabled)
-            {
-                return;
-            }
-
-            _nbRootItem.SyncService.ApplyStencilPreset("ParticleBaseDefault");
-        }
-
         private void SetFloat(string propertyName, float value)
         {
             for (int i = 0; i < _nbRootItem.Mats.Count; i++)
@@ -141,32 +113,6 @@ namespace NBShaderEditor
                     mat.SetFloat(propertyName, value);
                 }
             }
-        }
-
-        private static int GetBaseRenderQueue(Material mat)
-        {
-            if (mat == null || !mat.HasProperty("_TransparentMode"))
-            {
-                return mat != null && mat.shader != null
-                    ? mat.shader.renderQueue
-                    : (int)RenderQueue.Transparent;
-            }
-
-            switch ((TransparentMode)Mathf.RoundToInt(mat.GetFloat("_TransparentMode")))
-            {
-                case TransparentMode.Opaque:
-                    return (int)RenderQueue.Geometry;
-                case TransparentMode.CutOff:
-                    return (int)RenderQueue.AlphaTest;
-                default:
-                    return (int)RenderQueue.Transparent;
-            }
-        }
-
-        private string GetStencilKey(int index)
-        {
-            _stencilValuesConfig ??= AssetDatabase.LoadAssetAtPath<StencilValuesConfig>(StencilConfigAssetPath);
-            return _stencilValuesConfig != null ? _stencilValuesConfig.GetKeyByIndex(index) : string.Empty;
         }
 
         private static void AddFloat(NBShaderRootItem rootItem, ShaderGUIItem parentItem, string propertyName, string label)
@@ -195,42 +141,360 @@ namespace NBShaderEditor
             return NBShaderInspectorLocalization.MakeInspectorContent(key, fallback, tip);
         }
 
-        private sealed class StencilConfigKeyItem : ShaderGUIItem
+        private sealed class CustomStencilBlockItem : PropertyToggleBlockItem
         {
             private readonly NBShaderRootItem _nbRootItem;
-            private readonly TABigBlockItem _owner;
+            private bool _hasActiveOwner;
+            private string _activeOwnerName;
+            private bool _hasConflict;
+            private string _conflictNames;
+            private bool _allManual;
+            private bool _hasMissingKey;
+            private string _missingKeyName;
+            private bool _mixedKey;
+            private string _currentKey;
+            private bool _mixedSource;
+            private StencilValuesConfig _sourceConfig;
 
-            public StencilConfigKeyItem(NBShaderRootItem rootItem, ShaderGUIItem parentItem, TABigBlockItem owner)
-                : base(rootItem, parentItem)
+            public CustomStencilBlockItem(NBShaderRootItem rootItem, ShaderGUIItem parentItem)
+                : base(
+                    rootItem,
+                    parentItem,
+                    "_CustomStencilTestFoldOut",
+                    "_CustomStencilTest",
+                    () => Content("ta.customStencil", "Custom Stencil Test"),
+                    onValueChanged: rootItem.SyncService.ApplyCustomStencilToggle,
+                    bold: true)
             {
                 _nbRootItem = rootItem;
-                _owner = owner;
+
+                AddFloat(rootItem, this, "_Stencil", "Stencil Value");
+                AddPopup(rootItem, this, "_StencilComp", "Stencil Compare", Enum.GetNames(typeof(CompareFunction)));
+                AddPopup(rootItem, this, "_StencilOp", "Stencil Operation", Enum.GetNames(typeof(StencilOp)));
+                AddPopup(rootItem, this, "_StencilFail", "Stencil Fail", Enum.GetNames(typeof(StencilOp)));
+                AddPopup(rootItem, this, "_StencilZFail", "Stencil ZFail", Enum.GetNames(typeof(StencilOp)));
+                AddFloat(rootItem, this, "_StencilReadMask", "Stencil Read Mask");
+                AddFloat(rootItem, this, "_StencilWriteMask", "Stencil Write Mask");
+
+                InitTriggerByChild();
             }
 
             public override void OnGUI()
             {
-                if (!_nbRootItem.PropertyInfoDic.TryGetValue("_StencilKeyIndex", out ShaderPropertyInfo info))
+                CollectSelectionState(
+                    out _hasActiveOwner,
+                    out _activeOwnerName,
+                    out _hasConflict,
+                    out _conflictNames,
+                    out _allManual,
+                    out _hasMissingKey,
+                    out _missingKeyName,
+                    out _mixedKey,
+                    out _currentKey,
+                    out _mixedSource,
+                    out _sourceConfig);
+
+                base.OnGUI();
+            }
+
+            protected override bool IsControlDisabled()
+            {
+                return _hasActiveOwner;
+            }
+
+            protected override bool GetDisplayedToggleValue(MaterialProperty property)
+            {
+                return _hasActiveOwner || property.floatValue > 0.5f;
+            }
+
+            protected override bool IsToggleMixedValue(MaterialProperty property, bool controlDisabled)
+            {
+                return !_hasActiveOwner && property.hasMixedValue;
+            }
+
+            protected override bool ShouldDisableChildren(MaterialProperty property, bool controlDisabled)
+            {
+                return false;
+            }
+
+            protected override void OnDisabledHeaderGUI(Rect disabledClickRect)
+            {
+                if (!_hasActiveOwner)
                 {
                     return;
                 }
 
-                string key = string.Empty;
-                bool hasMixedValue = info.Property.hasMixedValue;
-                if (!hasMixedValue)
+                string ownerPopupMsg = NBShaderInspectorLocalization.GetInspectorText(
+                    "ta.stencil.occupiedBy",
+                    $"当前模板测试由【{_activeOwnerName}】占用，无法在此处关闭或修改。")
+                    .Replace("{0}", _activeOwnerName);
+                ShaderGUINoticePopup.HandleClick(disabledClickRect, ownerPopupMsg, MessageType.Warning);
+            }
+
+            public override void DrawBlock()
+            {
+                MaterialProperty property = PropertyInfo.Property;
+                bool customEnabled = (_hasActiveOwner || property.floatValue > 0.5f) && !property.hasMixedValue;
+
+                if (_hasConflict)
                 {
-                    key = _owner.GetStencilKey(Mathf.RoundToInt(info.Property.floatValue));
+                    string conflictMsg = NBShaderInspectorLocalization.GetInspectorText(
+                        "ta.stencil.conflictOwner",
+                        $"检测到多个占用模板测试的功能同时启用：{_conflictNames}。当前由【{_activeOwnerName}】生效，请关闭多余功能。")
+                        .Replace("{0}", _conflictNames)
+                        .Replace("{1}", _activeOwnerName);
+                    DrawLayoutHelpBox(conflictMsg, MessageType.Warning);
+                }
+                else if (_hasActiveOwner)
+                {
+                    using (new EditorGUI.DisabledScope(true))
+                    {
+                        EditorGUI.TextField(
+                            ApplyGlobalRectCompensation(LayoutRect()),
+                            NBShaderInspectorLocalization.GetInspectorText("ta.stencil.occupiedByLabel", "当前占用功能"),
+                            _activeOwnerName);
+                    }
                 }
 
-                EditorGUI.showMixedValue = hasMixedValue;
+                DrawPresetSelector(_hasActiveOwner, customEnabled, _mixedKey, _currentKey, _hasMissingKey);
+                DrawConfigSourceReference(_mixedSource, _sourceConfig, _currentKey, _mixedKey);
+
+                if (_hasMissingKey && !_hasActiveOwner)
+                {
+                    string missingKeyLabel = !string.IsNullOrEmpty(_missingKeyName) ? _missingKeyName : _currentKey;
+                    string missingMsg = NBShaderInspectorLocalization.GetInspectorText(
+                        "ta.stencil.missingKey",
+                        $"模板配置 Key [{missingKeyLabel}] 未在当前配置中找到，已保留材质原有参数，请检查项目配置或重新选择。")
+                        .Replace("{0}", missingKeyLabel);
+                    DrawLayoutHelpBox(missingMsg, MessageType.Warning);
+                }
+
+                bool canEditRawParams = !_hasActiveOwner && customEnabled && _allManual;
+                using (new InheritedControlDisabledScope(!canEditRawParams))
+                {
+                    base.DrawBlock();
+                }
+            }
+
+            public override void ExecuteReset(bool isCallByParent = false)
+            {
+                if (AnyMaterialHasActiveOwner())
+                {
+                    return;
+                }
+
+                base.ExecuteReset(isCallByParent);
+            }
+
+            public override void CheckIsPropertyModified(bool isCallByChild = false)
+            {
+                if (AnyMaterialHasActiveOwner())
+                {
+                    PropertyIsDefaultValue = true;
+                    HasModified = false;
+                    ParentItem?.CheckIsPropertyModified(true);
+                    return;
+                }
+
+                base.CheckIsPropertyModified(isCallByChild);
+            }
+
+            private void DrawPresetSelector(
+                bool hasActiveOwner,
+                bool customEnabled,
+                bool mixedKey,
+                string currentKey,
+                bool hasMissingKey)
+            {
+                List<StencilTestHelper.ResolvedStencilEntry> entries = StencilTestHelper.GetAllEntries();
+                string manualLabel = NBShaderInspectorLocalization.GetInspectorText("ta.stencil.manualOption", "Manual");
+
+                var displayOptions = new List<string>(entries.Count + 2) { manualLabel };
+                var optionKeys = new List<string>(entries.Count + 2) { StencilTestHelper.ManualKey };
+
+                int selectedIndex = 0;
+                bool foundCurrent = mixedKey || string.Equals(currentKey, StencilTestHelper.ManualKey, StringComparison.Ordinal);
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    StencilTestHelper.ResolvedStencilEntry entry = entries[i];
+                    string sourceTag = entry.IsBuiltin ? "[NB]" : "[Project]";
+                    displayOptions.Add($"{entry.Key} {sourceTag}");
+                    optionKeys.Add(entry.Key);
+                    if (!mixedKey && string.Equals(currentKey, entry.Key, StringComparison.Ordinal))
+                    {
+                        selectedIndex = optionKeys.Count - 1;
+                        foundCurrent = true;
+                    }
+                }
+
+                if (!mixedKey && hasMissingKey && !foundCurrent && !string.IsNullOrEmpty(currentKey))
+                {
+                    displayOptions.Add($"{currentKey} [Missing]");
+                    optionKeys.Add(currentKey);
+                    selectedIndex = optionKeys.Count - 1;
+                }
+
+                bool canChangePreset = !hasActiveOwner && customEnabled;
+                using (new EditorGUI.DisabledScope(!canChangePreset))
+                {
+                    EditorGUI.showMixedValue = mixedKey;
+                    EditorGUI.BeginChangeCheck();
+                    int nextIndex = EditorGUI.Popup(
+                        ApplyGlobalRectCompensation(LayoutRect()),
+                        NBShaderInspectorLocalization.GetInspectorText("ta.stencil.currentConfig", "当前模板配置"),
+                        selectedIndex,
+                        displayOptions.ToArray());
+                    EditorGUI.showMixedValue = false;
+                    if (EditorGUI.EndChangeCheck() && nextIndex >= 0 && nextIndex < optionKeys.Count)
+                    {
+                        _nbRootItem.SyncService.ApplyStencilPreset(optionKeys[nextIndex]);
+                        OnEndChange();
+                    }
+                }
+            }
+
+            private void DrawConfigSourceReference(
+                bool mixedSource,
+                StencilValuesConfig sourceConfig,
+                string currentKey,
+                bool mixedKey)
+            {
                 using (new EditorGUI.DisabledScope(true))
                 {
+                    EditorGUI.showMixedValue = mixedSource;
+                    EditorGUI.ObjectField(
+                        ApplyGlobalRectCompensation(LayoutRect()),
+                        NBShaderInspectorLocalization.GetInspectorText("ta.stencil.configAsset", "配置资产引用"),
+                        sourceConfig,
+                        typeof(StencilValuesConfig),
+                        false);
+                    EditorGUI.showMixedValue = false;
+
+                    string displayKeyName = mixedKey
+                        ? "-"
+                        : string.Equals(currentKey, StencilTestHelper.ManualKey, StringComparison.Ordinal)
+                            ? NBShaderInspectorLocalization.GetInspectorText("ta.stencil.manualOption", "Manual")
+                            : currentKey;
                     EditorGUI.TextField(
                         ApplyGlobalRectCompensation(LayoutRect()),
-                        NBShaderInspectorLocalization.GetInspectorText("ta.stencil.currentConfig", "当前Config:"),
-                        key);
+                        NBShaderInspectorLocalization.GetInspectorText("ta.stencil.configKeyName", "当前 Config Key"),
+                        displayKeyName);
+                }
+            }
+
+            private bool AnyMaterialHasActiveOwner()
+            {
+                if (_nbRootItem?.Mats == null)
+                {
+                    return false;
                 }
 
-                EditorGUI.showMixedValue = false;
+                for (int i = 0; i < _nbRootItem.Mats.Count; i++)
+                {
+                    Material mat = _nbRootItem.Mats[i];
+                    if (mat != null && _nbRootItem.SyncService.EvaluateStencilState(mat).ActiveOwner != null)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private void CollectSelectionState(
+                out bool hasActiveOwner,
+                out string activeOwnerName,
+                out bool hasConflict,
+                out string conflictNames,
+                out bool allManual,
+                out bool hasMissingKey,
+                out string missingKeyName,
+                out bool mixedKey,
+                out string currentKey,
+                out bool mixedSource,
+                out StencilValuesConfig sourceConfig)
+            {
+                hasActiveOwner = false;
+                activeOwnerName = string.Empty;
+                hasConflict = false;
+                conflictNames = string.Empty;
+                allManual = true;
+                hasMissingKey = false;
+                missingKeyName = string.Empty;
+                mixedKey = false;
+                currentKey = string.Empty;
+                mixedSource = false;
+                sourceConfig = null;
+
+                if (_nbRootItem?.Mats == null || _nbRootItem.Mats.Count == 0)
+                {
+                    allManual = false;
+                    return;
+                }
+
+                bool first = true;
+                for (int i = 0; i < _nbRootItem.Mats.Count; i++)
+                {
+                    Material mat = _nbRootItem.Mats[i];
+                    if (mat == null)
+                    {
+                        continue;
+                    }
+
+                    StencilTestHelper.StencilSyncResult state = _nbRootItem.SyncService.EvaluateStencilState(mat);
+                    if (state.ActiveOwner != null)
+                    {
+                        hasActiveOwner = true;
+                        if (string.IsNullOrEmpty(activeOwnerName))
+                        {
+                            activeOwnerName = state.ActiveOwner.DisplayName;
+                        }
+                    }
+
+                    if (state.ActiveOwners.Count > 1 && !hasConflict)
+                    {
+                        hasConflict = true;
+                        var names = new string[state.ActiveOwners.Count];
+                        for (int r = 0; r < state.ActiveOwners.Count; r++)
+                        {
+                            names[r] = state.ActiveOwners[r].DisplayName;
+                        }
+                        conflictNames = string.Join(" / ", names);
+                    }
+
+                    if (!state.IsManual)
+                    {
+                        allManual = false;
+                    }
+
+                    if (state.IsMissingKey)
+                    {
+                        hasMissingKey = true;
+                        if (string.IsNullOrEmpty(missingKeyName))
+                        {
+                            missingKeyName = state.AppliedKey;
+                        }
+                    }
+
+                    if (first)
+                    {
+                        first = false;
+                        currentKey = state.AppliedKey;
+                        sourceConfig = state.SourceConfig;
+                    }
+                    else
+                    {
+                        if (!string.Equals(currentKey, state.AppliedKey, StringComparison.Ordinal))
+                        {
+                            mixedKey = true;
+                        }
+
+                        if (sourceConfig != state.SourceConfig)
+                        {
+                            mixedSource = true;
+                        }
+                    }
+                }
             }
         }
     }

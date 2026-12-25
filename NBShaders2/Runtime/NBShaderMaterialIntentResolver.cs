@@ -14,7 +14,6 @@ namespace NBShader
         {
             new KeywordToggleBinding("_SoftParticlesEnabled", "_SOFTPARTICLES_ON"),
             new KeywordToggleBinding("_DistanceFade_Toggle", "_DISTANCE_FADE"),
-            new KeywordToggleBinding("_StencilWithoutPlayerToggle", "_STENCIL_WITHOUT_PLAYER"),
             new KeywordToggleBinding("_Mask_Toggle", "_MASKMAP_ON"),
             new KeywordToggleBinding("_noisemapEnabled", "_NOISEMAP"),
             new KeywordToggleBinding("_EmissionEnabled", "_EMISSION"),

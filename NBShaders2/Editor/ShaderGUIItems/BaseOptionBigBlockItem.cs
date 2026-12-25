@@ -246,13 +246,13 @@ namespace NBShaderEditor
                 isVisible: Is3DMode);
             _softParticleFadeItem = new Vector2LineItem(rootItem, _softParticlesBlock, "_SoftParticleFadeParams", true, () => Content("base.softParticles.range", "Near/Far Fade"));
 
-            _stencilWithoutPlayerItem = new NBShaderKeywordToggleItem(
+            _stencilWithoutPlayerItem = new StencilFeatureToggleItem(
                 rootItem,
                 this,
                 "_StencilWithoutPlayerToggle",
-                "_STENCIL_WITHOUT_PLAYER",
+                NBShaderSyncService.StencilGroupWithoutPlayer,
                 () => Content("base.stencilWithoutPlayer", "Stencil Without Player"),
-                OnStencilWithoutPlayerChanged,
+                rootItem.SyncService.ApplyStencilWithoutPlayerEnabled,
                 Is3DMode);
 
             _ignoreVertexColorItem = new ToggleItem(
@@ -349,15 +349,6 @@ namespace NBShaderEditor
             if (enabled && _nbRootItem.PropertyInfoDic.ContainsKey("_Cull"))
             {
                 _nbRootItem.PropertyInfoDic["_Cull"].Property.floatValue = (float)RenderFace.Front;
-            }
-        }
-
-        private void OnStencilWithoutPlayerChanged(bool enabled)
-        {
-            _nbRootItem.SyncService.ApplyStencilPreset(enabled ? "ParticleWithoutPlayer" : "ParticleBaseDefault");
-            if (_nbRootItem.PropertyInfoDic.ContainsKey("_CustomStencilTest"))
-            {
-                _nbRootItem.PropertyInfoDic["_CustomStencilTest"].Property.floatValue = enabled ? 1f : 0f;
             }
         }
 

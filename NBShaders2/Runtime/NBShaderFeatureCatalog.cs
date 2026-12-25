@@ -77,7 +77,6 @@ namespace NBShader
             "_SHARED_UV",
             "_SOFTPARTICLES_ON",
             "_SPECULAR_COLOR",
-            "_STENCIL_WITHOUT_PLAYER",
             "_TYFLOW_VAT_ABSOLUTE",
             "_TYFLOW_VAT_RELATIVE",
             "_TYFLOW_VAT_SKIN_PR",

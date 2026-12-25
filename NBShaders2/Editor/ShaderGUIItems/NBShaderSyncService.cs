@@ -10,9 +10,39 @@ namespace NBShaderEditor
     public class NBShaderSyncService
     {
         private const string FeatureTierPropertyName = "_NBShaderFeatureTier";
-        private const string StencilConfigAssetPath = "Packages/com.xuanxuan.nb.fx/XuanXuanRenderUtility/Shader/StencilConfig.asset";
+        public const string StencilGroupPortal = "Portal";
+        public const string StencilGroupDepthDecal = "DepthDecal";
+        public const string StencilGroupWithoutPlayer = "WithoutPlayer";
+
+        private static readonly StencilTestHelper.StencilOwnerRule[] StencilOwnerRules =
+        {
+            new StencilTestHelper.StencilOwnerRule(
+                StencilGroupPortal,
+                () => NBShaderInspectorLocalization.GetInspectorText("feature.模板视差蒙版.label", "模板视差蒙版"),
+                StencilTestHelper.BuiltinKeys.PortalMask,
+                400,
+                mat => IsTogglePropertyOn(mat, "_Portal_Toggle") && IsTogglePropertyOn(mat, "_Portal_MaskToggle")),
+            new StencilTestHelper.StencilOwnerRule(
+                StencilGroupPortal,
+                () => NBShaderInspectorLocalization.GetInspectorText("feature.模板视差.label", "模板视差"),
+                StencilTestHelper.BuiltinKeys.Portal,
+                300,
+                mat => IsTogglePropertyOn(mat, "_Portal_Toggle") && !IsTogglePropertyOn(mat, "_Portal_MaskToggle")),
+            new StencilTestHelper.StencilOwnerRule(
+                StencilGroupDepthDecal,
+                () => NBShaderInspectorLocalization.GetInspectorText("feature.深度贴花.label", "深度贴花"),
+                StencilTestHelper.BuiltinKeys.Decal,
+                200,
+                mat => IsTogglePropertyOn(mat, "_DepthDecal_Toggle")),
+            new StencilTestHelper.StencilOwnerRule(
+                StencilGroupWithoutPlayer,
+                () => NBShaderInspectorLocalization.GetInspectorText("base.stencilWithoutPlayer.label", "剔除主角色"),
+                StencilTestHelper.GetStencilWithoutPlayerKey,
+                100,
+                mat => IsTogglePropertyOn(mat, "_StencilWithoutPlayerToggle"))
+        };
+
         private readonly NBShaderRootItem _rootItem;
-        private StencilValuesConfig _stencilValuesConfig;
 
         public int KeywordVersion { get; private set; }
 
@@ -129,8 +159,6 @@ namespace NBShaderEditor
             }
 
             MaterialProperty zWriteProperty = _rootItem.PropertyInfoDic["_ZWrite"].Property;
-            MaterialProperty queueBiasProperty = _rootItem.PropertyInfoDic["_QueueBias"].Property;
-            int queueBias = Mathf.RoundToInt(queueBiasProperty.floatValue);
 
             switch (mode)
             {
@@ -138,8 +166,14 @@ namespace NBShaderEditor
                     zWriteProperty.floatValue = 1;
                     foreach (Material mat in _rootItem.Mats)
                     {
-                        SetRenderQueueIfNeeded(mat, 2000 + queueBias);
+                        if (mat == null) continue;
+                        if (!EvaluateStencilState(mat).QueueLocked)
+                        {
+                            int matQueueBias = mat.HasProperty("_QueueBias") ? Mathf.RoundToInt(mat.GetFloat("_QueueBias")) : 0;
+                            SetRenderQueueIfNeeded(mat, 2000 + matQueueBias);
+                        }
                         SetKeyword(mat, "_ALPHATEST_ON", false);
+                        SyncStencilState(mat);
                         SyncResolvedIntentStateIfNBShader(mat);
                     }
                     break;
@@ -148,8 +182,14 @@ namespace NBShaderEditor
                     zWriteProperty.floatValue = 0;
                     foreach (Material mat in _rootItem.Mats)
                     {
-                        SetRenderQueueIfNeeded(mat, 3000 + queueBias);
+                        if (mat == null) continue;
+                        if (!EvaluateStencilState(mat).QueueLocked)
+                        {
+                            int matQueueBias = mat.HasProperty("_QueueBias") ? Mathf.RoundToInt(mat.GetFloat("_QueueBias")) : 0;
+                            SetRenderQueueIfNeeded(mat, 3000 + matQueueBias);
+                        }
                         SetKeyword(mat, "_ALPHATEST_ON", false);
+                        SyncStencilState(mat);
                         SyncResolvedIntentStateIfNBShader(mat);
                     }
                     break;
@@ -158,8 +198,14 @@ namespace NBShaderEditor
                     zWriteProperty.floatValue = 1;
                     foreach (Material mat in _rootItem.Mats)
                     {
-                        SetRenderQueueIfNeeded(mat, 2450 + queueBias);
+                        if (mat == null) continue;
+                        if (!EvaluateStencilState(mat).QueueLocked)
+                        {
+                            int matQueueBias = mat.HasProperty("_QueueBias") ? Mathf.RoundToInt(mat.GetFloat("_QueueBias")) : 0;
+                            SetRenderQueueIfNeeded(mat, 2450 + matQueueBias);
+                        }
                         SetKeyword(mat, "_ALPHATEST_ON", true);
+                        SyncStencilState(mat);
                         SyncResolvedIntentStateIfNBShader(mat);
                     }
                     break;
@@ -186,6 +232,7 @@ namespace NBShaderEditor
                 SyncTimeMode(mat, flags);
                 SyncTogglePropertyFlags(mat, flags);
                 SyncParallaxLayerCount(mat);
+                SyncStencilState(mat);
                 SyncResolvedIntentState(mat);
             }
         }
@@ -243,12 +290,24 @@ namespace NBShaderEditor
                     continue;
                 }
 
-                ApplyStencilPresetToMaterial(mat, enabled ? "ParticleBaseDecal" : "ParticleBaseDefault");
-                SetFloatIfExists(mat, "_CustomStencilTest", enabled ? 1f : 0f);
                 SetFloatIfExists(mat, "_Cull", enabled ? (float)RenderFace.Back : (float)RenderFace.Front);
                 SetFloatIfExists(mat, "_ZTest", enabled
                     ? (float)UnityEngine.Rendering.CompareFunction.GreaterEqual
                     : (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+                SyncStencilState(mat, recordUndo: true);
+            }
+        }
+
+        public void ApplyStencilWithoutPlayerEnabled(bool enabled)
+        {
+            foreach (Material mat in _rootItem.Mats)
+            {
+                if (mat == null)
+                {
+                    continue;
+                }
+
+                SyncStencilState(mat, recordUndo: true);
             }
         }
 
@@ -261,20 +320,16 @@ namespace NBShaderEditor
                     continue;
                 }
 
-                bool portal = mat.HasProperty("_Portal_Toggle") && mat.GetFloat("_Portal_Toggle") > 0.5f;
-                bool mask = mat.HasProperty("_Portal_MaskToggle") && mat.GetFloat("_Portal_MaskToggle") > 0.5f;
+                bool portal = IsTogglePropertyOn(mat, "_Portal_Toggle");
+                bool mask = IsTogglePropertyOn(mat, "_Portal_MaskToggle");
                 if (!portal)
                 {
-                    ApplyStencilPresetToMaterial(mat, "ParticleBaseDefault");
-                    SetFloatIfExists(mat, "_CustomStencilTest", 0f);
                     SetFloatIfExists(mat, "_TransparentMode", (float)TransparentMode.Transparent);
                     SetFloatIfExists(mat, "_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
                     SetFloatIfExists(mat, "_ForceZWriteToggle", 0f);
                 }
                 else if (mask)
                 {
-                    ApplyStencilPresetToMaterial(mat, "ParticalBasePortalMask");
-                    SetFloatIfExists(mat, "_CustomStencilTest", 1f);
                     if (mat.HasProperty("_TransparentMode") &&
                         Mathf.RoundToInt(mat.GetFloat("_TransparentMode")) == (int)TransparentMode.Transparent)
                     {
@@ -286,8 +341,7 @@ namespace NBShaderEditor
                 }
                 else
                 {
-                    ApplyStencilPresetToMaterial(mat, "ParticalBasePortal");
-                    SetFloatIfExists(mat, "_CustomStencilTest", 1f);
+                    SetFloatIfExists(mat, "_ForceZWriteToggle", 0f);
                 }
             }
 
@@ -419,8 +473,212 @@ namespace NBShaderEditor
                     continue;
                 }
 
-                ApplyStencilPresetToMaterial(mat, key);
+                if (string.Equals(key, StencilTestHelper.ManualKey, StringComparison.Ordinal))
+                {
+                    StencilTestHelper.SetMaterialStencilKey(mat, StencilTestHelper.ManualKey, recordUndo: true);
+                    SyncStencilState(mat, recordUndo: true);
+                }
+                else
+                {
+                    StencilTestHelper.SetMaterialStencilKey(mat, key, recordUndo: true);
+                    SyncStencilState(mat, recordUndo: true);
+                }
             }
+        }
+
+        public void ApplyCustomStencilToggle(bool enabled)
+        {
+            foreach (Material mat in _rootItem.Mats)
+            {
+                if (mat == null)
+                {
+                    continue;
+                }
+
+                StencilTestHelper.StencilSyncResult ownership = EvaluateStencilState(mat);
+                if (ownership.ActiveOwner != null)
+                {
+                    continue;
+                }
+
+                SetFloatIfExists(mat, "_CustomStencilTest", enabled ? 1f : 0f);
+                if (enabled)
+                {
+                    string currentKey = StencilTestHelper.GetMaterialStencilKey(mat);
+                    if (string.IsNullOrEmpty(currentKey) ||
+                        string.Equals(currentKey, StencilTestHelper.BuiltinKeys.Default, StringComparison.Ordinal))
+                    {
+                        StencilTestHelper.SetMaterialStencilKey(mat, StencilTestHelper.ManualKey, recordUndo: true);
+                    }
+                }
+
+                SyncStencilState(mat, recordUndo: true);
+            }
+        }
+
+        public StencilTestHelper.StencilSyncResult EvaluateStencilState(Material mat)
+        {
+            return StencilTestHelper.EvaluateOwnership(mat, StencilOwnerRules);
+        }
+
+        public StencilTestHelper.StencilSyncResult SyncStencilState(Material mat, bool recordUndo = false)
+        {
+            return StencilTestHelper.SyncMaterial(mat, StencilOwnerRules, GetFallbackRenderQueue, recordUndo: recordUndo);
+        }
+
+        public bool TryGetStencilBlockerForFeature(
+            string featureGroupId,
+            out bool isBlocked,
+            out string message,
+            out bool isConflict)
+        {
+            isBlocked = false;
+            isConflict = false;
+            message = string.Empty;
+
+            if (_rootItem?.Mats == null || _rootItem.Mats.Count == 0)
+            {
+                return false;
+            }
+
+            bool anySelfActive = false;
+            string otherOwnerName = null;
+            bool blockedByManual = false;
+
+            for (int i = 0; i < _rootItem.Mats.Count; i++)
+            {
+                Material mat = _rootItem.Mats[i];
+                if (mat == null)
+                {
+                    continue;
+                }
+
+                StencilTestHelper.StencilSyncResult state = EvaluateStencilState(mat);
+                bool selfActiveOnMat = false;
+                for (int r = 0; r < state.ActiveOwners.Count; r++)
+                {
+                    StencilTestHelper.StencilOwnerRule owner = state.ActiveOwners[r];
+                    if (string.Equals(owner.GroupId, featureGroupId, StringComparison.Ordinal))
+                    {
+                        selfActiveOnMat = true;
+                        anySelfActive = true;
+                    }
+                    else if (string.IsNullOrEmpty(otherOwnerName))
+                    {
+                        otherOwnerName = owner.DisplayName;
+                    }
+                }
+
+                if (!selfActiveOnMat && state.ActiveOwner == null && IsTogglePropertyOn(mat, "_CustomStencilTest"))
+                {
+                    blockedByManual = true;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(otherOwnerName))
+            {
+                if (anySelfActive)
+                {
+                    isConflict = true;
+                    message = NBShaderInspectorLocalization.GetInspectorText(
+                        "stencil.conflict.feature",
+                        $"模板测试冲突：同时启用了【{otherOwnerName}】，请关闭其中一个功能。").Replace("{0}", otherOwnerName);
+                }
+                else
+                {
+                    isBlocked = true;
+                    message = NBShaderInspectorLocalization.GetInspectorText(
+                        "stencil.blocked.feature",
+                        $"当前模板测试已被【{otherOwnerName}】占用，请先关闭该功能。").Replace("{0}", otherOwnerName);
+                }
+
+                return true;
+            }
+
+            if (blockedByManual)
+            {
+                if (anySelfActive)
+                {
+                    isConflict = true;
+                    message = NBShaderInspectorLocalization.GetInspectorText(
+                        "stencil.conflict.manual",
+                        "模板测试冲突：多选材质中同时存在功能占用与【TA调试 -> 模板手动调试开关】，请分别调整。");
+                }
+                else
+                {
+                    isBlocked = true;
+                    message = NBShaderInspectorLocalization.GetInspectorText(
+                        "stencil.blocked.manual",
+                        "当前模板测试已被【TA调试 -> 模板手动调试开关】占用，请先前往 TA调试 面板关闭。");
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
+        public bool TryGetStencilQueueLockInfo(out string lockedByKey, out int lockedQueue)
+        {
+            lockedByKey = string.Empty;
+            lockedQueue = 0;
+            if (_rootItem?.Mats == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _rootItem.Mats.Count; i++)
+            {
+                Material mat = _rootItem.Mats[i];
+                if (mat == null)
+                {
+                    continue;
+                }
+
+                StencilTestHelper.StencilSyncResult state = EvaluateStencilState(mat);
+                if (state.QueueLocked)
+                {
+                    lockedByKey = state.AppliedKey;
+                    lockedQueue = state.LockedQueue;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static int GetBaseRenderQueue(Material mat)
+        {
+            if (mat == null || !mat.HasProperty("_TransparentMode"))
+            {
+                return mat != null && mat.shader != null
+                    ? mat.shader.renderQueue
+                    : (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+
+            switch ((TransparentMode)Mathf.RoundToInt(mat.GetFloat("_TransparentMode")))
+            {
+                case TransparentMode.Opaque:
+                    return (int)UnityEngine.Rendering.RenderQueue.Geometry;
+                case TransparentMode.CutOff:
+                    return (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                default:
+                    return (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+        }
+
+        private static int GetFallbackRenderQueue(Material mat)
+        {
+            int baseQueue = GetBaseRenderQueue(mat);
+            int queueBias = mat != null && mat.HasProperty("_QueueBias")
+                ? Mathf.RoundToInt(mat.GetFloat("_QueueBias"))
+                : 0;
+            return baseQueue + queueBias;
+        }
+
+        private static bool IsTogglePropertyOn(Material mat, string propertyName)
+        {
+            return mat != null && mat.HasProperty(propertyName) && mat.GetFloat(propertyName) > 0.5f;
         }
 
         public bool AnyProgramNoiseEnabled()
@@ -443,70 +701,6 @@ namespace NBShaderEditor
                    _rootItem.ShaderFlags[index] is NBShaderFlags flags
                 ? flags
                 : null;
-        }
-
-        private StencilValuesConfig GetStencilValuesConfig()
-        {
-            if (_stencilValuesConfig == null)
-            {
-                _stencilValuesConfig = AssetDatabase.LoadAssetAtPath<StencilValuesConfig>(StencilConfigAssetPath);
-            }
-
-            return _stencilValuesConfig;
-        }
-
-        private void ApplyStencilPresetToMaterial(Material mat, string key)
-        {
-            StencilValuesConfig config = GetStencilValuesConfig();
-            if (config != null)
-            {
-                StencilTestHelper.SetMaterialStencil(mat, key, config, out _);
-            }
-            else
-            {
-                ApplyFallbackStencilPreset(mat, key);
-            }
-        }
-
-        private static void ApplyFallbackStencilPreset(Material mat, string key)
-        {
-            int stencil = 0;
-            int comp = (int)UnityEngine.Rendering.CompareFunction.Always;
-            int pass = (int)UnityEngine.Rendering.StencilOp.Keep;
-            int keyIndex = 0;
-
-            switch (key)
-            {
-                case "ParticalBasePortal":
-                    stencil = 200;
-                    comp = (int)UnityEngine.Rendering.CompareFunction.Equal;
-                    keyIndex = 2;
-                    break;
-                case "ParticalBasePortalMask":
-                    stencil = 200;
-                    pass = (int)UnityEngine.Rendering.StencilOp.Replace;
-                    keyIndex = 3;
-                    break;
-                case "ParticleBaseDecal":
-                    stencil = 2;
-                    comp = (int)UnityEngine.Rendering.CompareFunction.GreaterEqual;
-                    keyIndex = 4;
-                    break;
-                case "ParticleWithoutPlayer":
-                    stencil = 5;
-                    comp = (int)UnityEngine.Rendering.CompareFunction.Greater;
-                    keyIndex = 5;
-                    break;
-            }
-
-            SetFloatIfExists(mat, "_Stencil", stencil);
-            SetFloatIfExists(mat, "_StencilComp", comp);
-            SetFloatIfExists(mat, "_StencilOp", pass);
-            SetFloatIfExists(mat, "_StencilFail", (int)UnityEngine.Rendering.StencilOp.Keep);
-            SetFloatIfExists(mat, "_StencilZFail", (int)UnityEngine.Rendering.StencilOp.Keep);
-            SetFloatIfExists(mat, "_StencilReadMask", 255f);
-            SetFloatIfExists(mat, "_StencilWriteMask", 255f);
-            SetFloatIfExists(mat, "_StencilKeyIndex", keyIndex);
         }
 
         private static void SetFloatIfExists(Material mat, string propertyName, float value)
