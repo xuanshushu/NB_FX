@@ -74,6 +74,16 @@ namespace NBShader
         public float radialBlurPos = 0.5f;
         [Min(0.0001f)]
         public float radialBlurRange = 0.5f;
+
+        // 画面震动只变换屏幕采样坐标，不依赖 Cinemachine，也不写相机 Transform。
+        public bool uvShakeToggle = false;
+        [Range(0f, 2f)] public float uvShakeIntensity = 1f;
+        public Vector2 uvShakeAmplitude = new Vector2(1.2f, 0.8f); // 两轴均以画面高度的百分比表示。
+        [Range(0f, 30f)] public float uvShakeFrequency = 7f;
+        [Range(0f, 10f)] public float uvShakeRotation = 0.4f;
+        public bool uvShakeManualTime = false;
+        public float uvShakeTime = 0f; // 秒。手动模式可由 Timeline 直接采样，回拖不累积误差。
+
         #if CINIMACHINE_3_0
             public bool cameraShakeToggle = false;
             public CinemachineCamera cinemachineCamera;

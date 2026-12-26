@@ -11,7 +11,14 @@ inspector.foldout.flashTextureToggle.label,反闪纹理,Flash Texture,,
 inspector.foldout.flashTexture.label,纹理,Texture,,
 inspector.foldout.flashTextureMask.label,遮罩,Mask,,
 inspector.foldout.vignetteToggle.label,暗角,Vignette,,
-inspector.foldout.cameraShakeToggle.label,震屏,Camera Shake,,
+inspector.foldout.cameraShakeToggle.label,相机震动（Cinemachine）,Camera Shake (Cinemachine),,
+inspector.foldout.uvShakeToggle.label,画面震动（UV）,Screen Shake (UV),仅改变屏幕取样，不移动相机。暗角固定在画幅上。,Shakes the sampled image without moving the camera. Vignette stays fixed.
+inspector.property.uvShakeIntensity.label,震动强度,Intensity,同时缩放平移和旋转。建议只给此项 K 帧，0 为关闭。,Scales translation and rotation. Animate this to fade to zero.
+inspector.property.uvShakeAmplitude.label,位移 XY（屏高 %）,Offset XY (% height),两轴均以屏高百分比表示。负值反向，单轴范围为 -20 到 20。,Each axis is a percentage of screen height from -20 to 20. Negative reverses direction.
+inspector.property.uvShakeFrequency.label,主频（Hz）,Frequency (Hz),每秒的基础振动周期数，0 停止。,Base cycles per second. Zero disables the effect.
+inspector.property.uvShakeRotation.label,旋转幅度（度）,Rotation (degrees),绕本控制器顶部设置的屏幕中心旋转，0 为仅平移。,Rotates around this controller's screen center. Set to zero for translation only.
+inspector.property.uvShakeManualTime.label,手动时间,Manual Time,开启后由时间字段驱动，可用于 Timeline 定格或回拖。,Drive time explicitly for Timeline scrubbing or freeze frames.
+inspector.property.uvShakeTime.label,时间（秒）,Time (s),给时间录制线性曲线可精确重复动作。固定值会定格。,Animate linearly for repeatable motion. Hold a value to freeze.
 inspector.property.customScreenCenterTransform.label,屏幕中心跟随Transform,Screen Center Follow Transform,绑定后使用主相机计算 Transform 在 GameView 中的屏幕位置。,When assigned the Main Camera is used to calculate the Transform position in the Game View
 inspector.property.customScreenCenterPos.label,自定义屏幕中心,Custom Screen Center,以 GameView 为准的 Viewport 坐标：左下角为 (0 0)，右上角为 (1 1)；绑定 Transform 时只读。,Viewport coordinates based on the Game View: bottom-left is (0 0) and top-right is (1 1). Read-only while a Transform is assigned
 inspector.property.caFromDistort.label,材质扰动色散强度,Material Disturbance Chromatic Aberration Intensity,,
@@ -70,7 +77,8 @@ inspector.manager.controllerFlags.label,Controller索引标记,Controller Index 
 inspector.manager.chromaticAberration.label,色散开关,Chromatic Aberration Toggles,,
 inspector.manager.distortion.label,径向扭曲开关,Radial Distortion Toggles,,
 inspector.manager.radialBlur.label,径向模糊开关,Radial Blur Toggles,,
-inspector.manager.cameraShake.label,震屏开关,Camera Shake Toggles,,
+inspector.manager.cameraShake.label,相机震动开关,Camera Shake Toggles,,
+inspector.manager.uvShake.label,画面震动开关,Screen Shake Toggles,,
 inspector.manager.textureOverlay.label,肌理开关,Texture Overlay Toggles,,
 inspector.manager.flash.label,反闪开关,Flash Toggles,,
 inspector.manager.vignette.label,暗角开关,Vignette Toggles,,

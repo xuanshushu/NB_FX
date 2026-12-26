@@ -90,6 +90,14 @@ namespace NBShaderEditor
         };
 #endif
 
+        // 折叠状态属于 Inspector，不占用旧 Controller 序列化的 10 个 AnimBools 槽位。
+        private readonly AnimBool _uvShakeFoldout = new AnimBool();
+        private static readonly string[] UVShakePropertyNames =
+        {
+            "uvShakeToggle", "uvShakeIntensity", "uvShakeAmplitude", "uvShakeFrequency",
+            "uvShakeRotation", "uvShakeManualTime", "uvShakeTime"
+        };
+
         private static readonly string[] OverlayTexturePropertyNames =
         {
             "overlayTextureToggle",
@@ -173,11 +181,14 @@ namespace NBShaderEditor
 
         private void OnEnable()
         {
+            _uvShakeFoldout.value = ((PostProcessingController)target).uvShakeToggle;
+            _uvShakeFoldout.valueChanged.AddListener(Repaint);
             EnsureDefaultValuesObject();
         }
 
         private void OnDisable()
         {
+            _uvShakeFoldout.valueChanged.RemoveListener(Repaint);
             _defaultValuesSerializedObject = null;
             if (_defaultValuesObject != null)
             {
@@ -349,9 +360,21 @@ namespace NBShaderEditor
                     DrawPropertyWithReset("vignetteFill", "暗角填充度");
                 });
 
+            DrawToggleFoldOut(_uvShakeFoldout, "画面震动（UV）", serializedObject.FindProperty("uvShakeToggle"),
+                UVShakePropertyNames, drawBlock: _ =>
+                {
+                    DrawPropertyWithReset("uvShakeIntensity", "震动强度");
+                    DrawPropertyWithReset("uvShakeAmplitude", "位移 XY（屏高 %）");
+                    DrawPropertyWithReset("uvShakeFrequency", "主频（Hz）");
+                    DrawPropertyWithReset("uvShakeRotation", "旋转幅度（度）");
+                    DrawPropertyWithReset("uvShakeManualTime", "手动时间");
+                    if (serializedObject.FindProperty("uvShakeManualTime").boolValue)
+                        DrawPropertyWithReset("uvShakeTime", "时间（秒）");
+                });
+
 #if CINIMACHINE_3_0
             SerializedProperty cameraShakeToggleProp = serializedObject.FindProperty("cameraShakeToggle");
-            DrawToggleFoldOut(ppController.AnimBools[3], "震屏", cameraShakeToggleProp,
+            DrawToggleFoldOut(ppController.AnimBools[3], "相机震动（Cinemachine）", cameraShakeToggleProp,
                 CameraShakePropertyNames, drawEndChangeCheck:
                 isChangeToggle => { ReflectMethod("InitAllSettings", ppController); },
                 drawBlock: isToggle =>
@@ -471,6 +494,7 @@ namespace NBShaderEditor
             propertyNames.AddRange(OverlayTexturePropertyNames);
             propertyNames.AddRange(FlashPropertyNames);
             propertyNames.AddRange(VignettePropertyNames);
+            propertyNames.AddRange(UVShakePropertyNames);
 #if CINIMACHINE_3_0
             propertyNames.AddRange(CameraShakePropertyNames);
 #endif

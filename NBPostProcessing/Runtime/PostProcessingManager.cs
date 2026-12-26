@@ -109,6 +109,7 @@ namespace NBShader
             // 注册编辑器帧更新事件
             EditorApplication.update -= EditorUpdate;
 #endif
+            EndUVShake();
             flags.ClearFlagBits(NBPostProcessFlags.FLAG_BIT_NB_POSTPROCESS_ON);
         }
 
@@ -118,12 +119,14 @@ namespace NBShader
         //     [BinaryInt(8)]
         // #endif
         private int _controllerIndexFlags = 0;
+        private const int ControllerCapacity = 31;
+        private readonly PostProcessingController[] _controllers = new PostProcessingController[ControllerCapacity];
 
         public static int laseUpdateControllerIndex;
 
         private int GetControllerIndex()
         {
-            for (int i = 0; i < 31; i++)
+            for (int i = 0; i < ControllerCapacity; i++)
             {
                 if (((~_controllerIndexFlags) & (1 << i)) != 0)
                 {
@@ -165,6 +168,8 @@ namespace NBShader
 #endif
 
             controller.SetIndex(GetControllerIndex());
+            if (controller.index < ControllerCapacity)
+                _controllers[controller.index] = controller;
         }
 
         public void EndController(PostProcessingController controller)
@@ -177,7 +182,12 @@ namespace NBShader
             }
 #endif
 
-            ReleaseControllerIndex(controller.index);
+            if (controller.index < ControllerCapacity)
+            {
+                _controllers[controller.index] = null;
+                uvShakeToggles &= ~(1 << controller.index);
+                ReleaseControllerIndex(controller.index);
+            }
             controller.SetIndex(32); //设置32为关闭index
         }
 
@@ -210,6 +220,7 @@ namespace NBShader
 
         private void ResetEffect()
         {
+            EndUVShake();
             if (_lastIsChromaticAberration)
             {
                 EndChromaticAberration();
@@ -260,6 +271,9 @@ namespace NBShader
             if (isFirstUpdate)
             {
                 isFirstUpdate = false;
+                // 旧效果等待首轮 Update 汇总；画面震动直接读已求值的字段，不能丢掉命中首帧。
+                if (material && UpdateUVShake())
+                    flags.SetFlagBits(NBPostProcessFlags.FLAG_BIT_NB_POSTPROCESS_ON);
                 return;
             }
 
@@ -298,7 +312,8 @@ namespace NBShader
             EffectUpdater(InitFlash, UpdateFlash, EndFlash, ref _lastIsFlash, flashToggles);
             EffectUpdater(InitVignette, UpdateVignette, EndVignette, ref _lastIsVignette, vignetteToggles);
 
-            bool hasEffect =
+            bool hasUVShake = UpdateUVShake();
+            bool hasEffect = hasUVShake ||
             (
                 chromaticAberrationToggles |
                 distortSpeedToggles |
@@ -483,6 +498,73 @@ namespace NBShader
         {
             // Debug.Log("EndRB");
             flags.ClearFlagBits(NBPostProcessFlags.FLAG_BIT_RADIALBLUR);
+        }
+
+        #endregion
+
+        #region 画面震动
+
+        private static readonly int UVShakeTransform = Shader.PropertyToID("_UVShakeTransform");
+        private static readonly int UVShakePivot = Shader.PropertyToID("_UVShakePivot");
+        public int uvShakeToggles { get; private set; }
+        private bool _uvShakeActive;
+
+        private bool UpdateUVShake()
+        {
+            // 在 LateUpdate 读取动画结果，不依赖各 Controller 的 Update 顺序。
+            // 同一效果取最强者的整套波形和时钟；强度相同时优先较小的已注册槽位。
+            uvShakeToggles = 0;
+            PostProcessingController winner = null;
+            float strength = 0f;
+            for (int i = 0, slots = _controllerIndexFlags; slots > 0; i++, slots >>= 1)
+            {
+                if ((slots & 1) == 0) continue;
+                var c = _controllers[i];
+                if (!c || !c.uvShakeToggle) continue;
+                uvShakeToggles |= 1 << i;
+                float weight = Mathf.Clamp(c.uvShakeIntensity, 0f, 2f);
+                if (!(weight > strength) || !(c.uvShakeFrequency > 0f) ||
+                    (c.uvShakeAmplitude == Vector2.zero && !(c.uvShakeRotation > 0f))) continue;
+                winner = c;
+                strength = weight;
+            }
+
+            if (!winner)
+            {
+                EndUVShake();
+                return false;
+            }
+
+            double seconds = winner.uvShakeManualTime ? winner.uvShakeTime : Time.timeAsDouble;
+#if UNITY_EDITOR
+            if (!Application.isPlaying && !winner.uvShakeManualTime)
+            {
+                seconds = EditorApplication.timeSinceStartup;
+                EditorApplication.QueuePlayerLoopUpdate();
+            }
+#endif
+            // 副频为主频的百分数倍，每 100 周期重复。先用 double 取余再转 float，长时间播放不丢精度。
+            float phase = (float)(seconds * Mathf.Min(winner.uvShakeFrequency, 30f) % 100.0 * (2.0 * Math.PI));
+            float x = 0.77f * Mathf.Cos(phase) + 0.23f * Mathf.Cos(phase * 2.37f);
+            float y = 0.74f * Mathf.Sin(phase * 1.31f) + 0.26f * Mathf.Sin(phase * 2.09f);
+            float angle = Mathf.Cos(phase * 0.91f) * Mathf.Clamp(winner.uvShakeRotation, 0f, 10f) * strength * Mathf.Deg2Rad;
+            Vector2 amplitude = winner.uvShakeAmplitude;
+            Vector2 pivot = winner.customScreenCenterPos;
+            material.SetVector(UVShakeTransform, new Vector4(
+                x * Mathf.Clamp(amplitude.x, -20f, 20f) * strength * 0.01f,
+                y * Mathf.Clamp(amplitude.y, -20f, 20f) * strength * 0.01f,
+                Mathf.Sin(angle), Mathf.Cos(angle)));
+            material.SetVector(UVShakePivot, new Vector4(pivot.x, pivot.y, 0f, 0f));
+            if (!_uvShakeActive) flags.SetFlagBits(NBPostProcessFlags.FLAG_BIT_UV_SHAKE);
+            _uvShakeActive = true;
+            return true;
+        }
+
+        private void EndUVShake()
+        {
+            if (!_uvShakeActive) return;
+            _uvShakeActive = false;
+            if (material) flags.ClearFlagBits(NBPostProcessFlags.FLAG_BIT_UV_SHAKE);
         }
 
         #endregion

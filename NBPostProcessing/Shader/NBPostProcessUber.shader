@@ -27,6 +27,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
 
 
             [HideInInspector] _NBPostProcessFlags("_NBPostProcessFlags", Integer) = 0
+            [HideInInspector] _UVShakeTransform("UV Shake: offset XY, sin, cos", Vector) = (0,0,0,1)
+            [HideInInspector] _UVShakePivot("UV Shake Pivot", Vector) = (0.5,0.5,0,0)
             _ChromaticAberrationVector("色散矢量",Vector) = (1,0,0,0)
             
             _CustomScreenCenter("自定义屏幕中心",Vector) = (0.5,0.5,0,0)
@@ -84,6 +86,7 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     // The positions in this struct must have the SV_POSITION semantic.
                     float4 positionHCS  : SV_POSITION;
                     half2 uv :TEXCOORD0;
+                    float2 shakeUV : TEXCOORD1;
                     UNITY_VERTEX_OUTPUT_STEREO
                 };
     
@@ -139,6 +142,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     half4 _DisturbanceMaskEffectIntensity;
                     half4 _VignetteVec;
                     half4 _VignetteColor;
+                    float4 _UVShakeTransform;
+                    float4 _UVShakePivot;
                 
                 CBUFFER_END
 
@@ -170,6 +175,16 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     OUT.positionHCS = float4(IN.positionOS.xyz, 1.0);
                     half4 clipVertex = OUT.positionHCS/OUT.positionHCS.w;
                     OUT.uv = ComputeScreenPos(clipVertex);
+                    OUT.shakeUV = OUT.uv;
+                    if (CheckLocalFlags(FLAG_BIT_UV_SHAKE))
+                    {
+                        // 仿射部分只算三个顶点。统一以屏高为单位旋转，避免非方形画面被拉伸。
+                        float2 size = max(_ScaledScreenParams.xy, 1.0);
+                        float2 p = (OUT.shakeUV - _UVShakePivot.xy) * size;
+                        float s = _UVShakeTransform.z, c = _UVShakeTransform.w;
+                        float2 rotated = float2(c*p.x - s*p.y, s*p.x + c*p.y);
+                        OUT.shakeUV = _UVShakePivot.xy + (rotated + _UVShakeTransform.xy * size.y) / size;
+                    }
                     // Returning the output.
                     return OUT;
                 }
@@ -179,6 +194,9 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
 
                     half2 screenUV = IN.uv;
+                    bool shake = CheckLocalFlags(FLAG_BIT_UV_SHAKE);
+                    // 逐像素镜像越界部分；颜色和材质扰动图必须使用同一套坐标。
+                    if (shake) screenUV = 1.0 - abs(frac(IN.shakeUV * 0.5) * 2.0 - 1.0);
                     half2 distortUV = 0;
 
                     half4 color = 0;
@@ -193,7 +211,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     // return half4(disturbanceMask,0,1);//上面两行合并
   
                     
-                    color.a = SimpleSmoothstep(0,0.01,abs(disturbanceMask.x + disturbanceMask.y));
+                    // 仅开启画面震动时也要覆盖原图，否则 SrcAlpha 会把变换后的颜色丢掉。
+                    color.a = shake ? 1.0h : SimpleSmoothstep(0,0.01,abs(disturbanceMask.x + disturbanceMask.y));
                     screenUV += disturbanceMask;
                  
                     UNITY_BRANCH
@@ -407,7 +426,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     if(CheckLocalFlags(FLAG_BIT_VIGNETTE))
                     {
                         //_VignetteVec.x *= _VignetteColor.a;
-                        half2 screenVec = (_CustomScreenCenter.xy - screenUV)*_VignetteVec.x;
+                        // 震动时暗角固定在输出画幅；关闭时保留旧的扰动、径模坐标。
+                        half2 screenVec = (_CustomScreenCenter.xy - (shake ? IN.uv : screenUV))*_VignetteVec.x;
                         screenVec.x *= _VignetteVec.y;
                         half2 dist = dot(screenVec,screenVec);
                         dist = saturate(dist);

@@ -34,6 +34,7 @@ namespace NBShader
         // Bit 10/11 保留空洞：原 by-distort Flag 已废弃，为兼容旧材质请勿复用。
         public const int FLAG_BIT_FLASHTEXTURE_POLLARCOORD = 1 << 12;
         public const int FLAG_BIT_FLASHTEXTURE = 1 << 13;
+        public const int FLAG_BIT_UV_SHAKE = 1 << 14;
 
 
     }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NB 后处理：画面震动（UV）</title>
+</head>
+<body>
+<h1>画面震动（UV）</h1>
+<p>在已启用 <code>NBPostProcess</code> 的 Renderer 上，选中 <code>PostProcessingController</code>，勾选<strong>画面震动（UV）</strong>。在 Game 视图调节幅度和节奏，通常只需要给<strong>震动强度</strong>打关键帧，结束时回到 0。</p>
+<p>这项效果平移和旋转已渲染的画面，不移动相机，不需要 Cinemachine。需要改变实际镜头时使用原来的<strong>相机震动（Cinemachine）</strong>。两项可以分别启停。</p>
+<h2>控制器参数</h2>
+<table border="1" cellpadding="6">
+  <thead><tr><th scope="col">参数</th><th scope="col">初始值</th><th scope="col">作用</th></tr></thead>
+  <tbody>
+    <tr><td>画面震动（UV）<br><code>uvShakeToggle</code></td><td>关</td><td>关闭后不参与震动，保留各项数值。</td></tr>
+    <tr><td>震动强度<br><code>uvShakeIntensity</code></td><td>1</td><td>0 至 2 倍，同时缩放位移和旋转。0 时退出效果。</td></tr>
+    <tr><td>位移 XY（屏高 %）<br><code>uvShakeAmplitude</code></td><td>1.2，0.8</td><td>两轴都以画面高度为单位，各限于 −20 至 20。负值反转该轴，0 关闭该轴。画面高 1080 像素时，1% 对应 10.8 像素的基础幅度。</td></tr>
+    <tr><td>主频（Hz）<br><code>uvShakeFrequency</code></td><td>7</td><td>0 至 30。越大越快；0 退出效果，不是定格。</td></tr>
+    <tr><td>旋转幅度（度）<br><code>uvShakeRotation</code></td><td>0.4</td><td>0 至 10 度。绕本控制器顶部的屏幕中心旋转，支持原有 Transform 跟随。旋转设为 0 可只平移，XY 都设为 0 可只旋转。</td></tr>
+    <tr><td>手动时间<br><code>uvShakeManualTime</code></td><td>关</td><td>默认编辑时连续预览，运行时跟随游戏时间和时间缩放。勾选后才显示下方的时间字段。</td></tr>
+    <tr><td>时间（秒）<br><code>uvShakeTime</code></td><td>0</td><td>手动时使用的绝对秒数，可为负。保持不变可定格，反向变化可倒放。</td></tr>
+  </tbody>
+</table>
+<h2>动画与叠加</h2>
+<p>要让每次命中都朝同一方向，勾选手动时间，给时间录制线性曲线，让命中帧对应 0 秒。再用强度曲线控制起落和衰减。保持主频恒定，拖动 Timeline 回到同一时刻即可重现相同的震动。自动时间一直向前走，不会随 Timeline 回拖。</p>
+<p>多个控制器同时启用时，取有效强度最大的一组参数，强度相同时取注册槽位较小者。强度或主频为 0、平移和旋转都为 0 的组不参与选择。当前组退出后，其余有效组自动接管。其他 NB 效果沿用各自的叠加规则。</p>
+<p>越界区域使用镜像取样，过大的位移或旋转会让边缘物体重复出现。暗角固定在输出画幅上。画面震动只影响 NB 合成时能采到的内容，后续绘制的 UI 不受影响。</p>
+<h2>实现与回归</h2>
+<p>Manager 在 <code>LateUpdate</code> 读取控制器，计算一组波形和旋转正余弦。C# 和 HLSL 使用 <code>FLAG_BIT_UV_SHAKE</code>（位 14）。原 Uber 顶点阶段按渲染尺寸校正宽高比，片元阶段对越界 UV 镜像，之后再处理材质扰动和其他效果。单开时覆盖原图，关闭时保留原混合逻辑。</p>
+<p>复用原屏幕颜色和扰动图，没有新增全屏 Pass、中间纹理或屏色取样点。新增开销包括控制器筛选、波形计算、两组材质向量、一个双分量插值量和坐标变换。实际耗时以目标设备为准。</p>
+<ol>
+  <li>固定相机和输入，比较关闭、强度为 0、主频为 0 与基准画面；检查单轴、纯旋转和偏心旋转。</li>
+  <li>横竖屏分别检查边缘。Timeline 跳到命中、衰减、再回到命中，比较两次命中画面。</li>
+  <li>交错启停两个控制器，检查同强度、禁用、复用、销毁和最后一组退出。再叠加暗角、色散、径向模糊观察层次。</li>
+</ol>
+</body>
+</html>

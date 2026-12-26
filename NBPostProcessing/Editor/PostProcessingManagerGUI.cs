@@ -22,6 +22,7 @@ namespace NBShaderEditor
             #if CINIMACHINE_3_0
             DrawToggle(Content("manager.cameraShake", "震屏开关"), PostProcessingManager.cameraShakeToggles);
             #endif
+            DrawToggle(Content("manager.uvShake", "画面震动开关"), _ppManager.uvShakeToggles);
             DrawToggle(Content("manager.textureOverlay", "肌理开关"), PostProcessingManager.overlayTextureToggles);
             DrawToggle(Content("manager.flash", "反闪开关"), PostProcessingManager.flashToggles);
             DrawToggle(Content("manager.vignette", "暗角开关"), PostProcessingManager.vignetteToggles);
