@@ -21,7 +21,17 @@ namespace NBShader
     public class PostProcessingController : MonoBehaviour
     {
         #if UNITY_EDITOR
-        public AnimBool[] AnimBools = new AnimBool[10];
+        private const int FoldoutCount = 16;
+        public AnimBool[] AnimBools = new AnimBool[FoldoutCount];
+
+        public void EnsureAnimBools()
+        {
+            // 已序列化的组件仍可能只有 10 项。保留旧索引及折叠状态。
+            if (AnimBools == null || AnimBools.Length < FoldoutCount)
+                System.Array.Resize(ref AnimBools, FoldoutCount);
+            for (int i = 0; i < AnimBools.Length; i++)
+                AnimBools[i] ??= new AnimBool();
+        }
         #endif
         [SerializeField]
         private PostProcessingManager _manager;
@@ -83,6 +93,10 @@ namespace NBShader
         [Range(0f, 10f)] public float uvShakeRotation = 0.4f;
         public bool uvShakeManualTime = false;
         public float uvShakeTime = 0f; // 秒。手动模式可由 Timeline 直接采样，回拖不累积误差。
+
+        internal float EffectiveUVShakeIntensity =>
+            uvShakeToggle && uvShakeFrequency > 0f && (uvShakeAmplitude != Vector2.zero || uvShakeRotation > 0f)
+                ? Mathf.Clamp(uvShakeIntensity, 0f, 2f) : 0f;
 
         #if CINIMACHINE_3_0
             public bool cameraShakeToggle = false;
@@ -278,6 +292,9 @@ namespace NBShader
             SetBit(ref PostProcessingManager.flashTextureToggles,index,flashToggle && flashTextureToggle);
             SetBit(ref PostProcessingManager.radialBlurToggles,index,radialBlurToggle);
             SetBit(ref PostProcessingManager.vignetteToggles,index,vignetteToggle);
+            if (index < PostProcessingManager.ControllerCapacity)
+                SetBit(ref PostProcessingManager.uvShakeToggles, index, uvShakeToggle);
+            _lastUVShakeToggle = uvShakeToggle;
 
     #if UNITY_EDITOR
             SetTexture();
@@ -297,6 +314,8 @@ namespace NBShader
             SetBit(ref PostProcessingManager.flashTextureToggles,index,false);
             SetBit(ref PostProcessingManager.radialBlurToggles,index,false);
             SetBit(ref PostProcessingManager.vignetteToggles,index,false);
+            if (index < PostProcessingManager.ControllerCapacity)
+                SetBit(ref PostProcessingManager.uvShakeToggles, index, false);
         }
 
         private bool _lastChormaticAberrationToggle = false;
@@ -309,6 +328,7 @@ namespace NBShader
         private bool _lastFlashTextureToggle = true;
         private bool _lastRadialBlurToggle= false;
         private bool _lastVignetteToggle= false;
+        private bool _lastUVShakeToggle;
 
         bool checkIfToggleChanged(ref bool lastTogggle, bool currentToggle)
         {
@@ -429,6 +449,7 @@ namespace NBShader
             isToggleChanged |= checkIfToggleChanged(ref _lastFlashTextureToggle, flashTextureToggle);
             isToggleChanged |= checkIfToggleChanged(ref _lastRadialBlurToggle, radialBlurToggle);
             isToggleChanged |= checkIfToggleChanged(ref _lastVignetteToggle, vignetteToggle);
+            isToggleChanged |= checkIfToggleChanged(ref _lastUVShakeToggle, uvShakeToggle);
             if (isToggleChanged)
             {
                 SetToggles();
@@ -441,6 +462,9 @@ namespace NBShader
             }
             
             
+            if (uvShakeToggle && index < PostProcessingManager.ControllerCapacity && _manager)
+                _manager.SubmitUVShake(this);
+
             if (chromaticAberrationToggle)
             {
                 PostProcessingManager.caFromDisturbanceMaskIntensity =

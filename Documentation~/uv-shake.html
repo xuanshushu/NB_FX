@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>画面震动（UV）</h1>
-<p>在已启用 <code>NBPostProcess</code> 的 Renderer 上，选中 <code>PostProcessingController</code>，勾选<strong>画面震动（UV）</strong>。在 Game 视图调节幅度和节奏，通常只需要给<strong>震动强度</strong>打关键帧，结束时回到 0。</p>
+<p>在已启用 <code>NBPostProcess</code> 的 Renderer 上，选中 <code>PostProcessingController</code>，勾选<strong>画面震动（UV）</strong>。在 Game 视图调节幅度和节奏。建议固定主频，只给<strong>震动强度</strong>打关键帧，结束时回到 0。</p>
 <p>这项效果平移和旋转已渲染的画面，不移动相机，不需要 Cinemachine。需要改变实际镜头时使用原来的<strong>相机震动（Cinemachine）</strong>。两项可以分别启停。</p>
 <h2>控制器参数</h2>
 <table border="1" cellpadding="6">
@@ -18,17 +18,26 @@
     <tr><td>位移 XY（屏高 %）<br><code>uvShakeAmplitude</code></td><td>1.2，0.8</td><td>两轴都以画面高度为单位，各限于 −20 至 20。负值反转该轴，0 关闭该轴。画面高 1080 像素时，1% 对应 10.8 像素的基础幅度。</td></tr>
     <tr><td>主频（Hz）<br><code>uvShakeFrequency</code></td><td>7</td><td>0 至 30。越大越快；0 退出效果，不是定格。</td></tr>
     <tr><td>旋转幅度（度）<br><code>uvShakeRotation</code></td><td>0.4</td><td>0 至 10 度。绕本控制器顶部的屏幕中心旋转，支持原有 Transform 跟随。旋转设为 0 可只平移，XY 都设为 0 可只旋转。</td></tr>
-    <tr><td>手动时间<br><code>uvShakeManualTime</code></td><td>关</td><td>默认编辑时连续预览，运行时跟随游戏时间和时间缩放。勾选后才显示下方的时间字段。</td></tr>
+    <tr><td>手动时间<br><code>uvShakeManualTime</code></td><td>关</td><td>关闭时，编辑模式使用编辑器时间，运行时跟随游戏时间和时间缩放。勾选后显示下一级的时间字段。</td></tr>
     <tr><td>时间（秒）<br><code>uvShakeTime</code></td><td>0</td><td>手动时使用的绝对秒数，可为负。保持不变可定格，反向变化可倒放。</td></tr>
   </tbody>
 </table>
 <h2>动画与叠加</h2>
-<p>要让每次命中都朝同一方向，勾选手动时间，给时间录制线性曲线，让命中帧对应 0 秒。再用强度曲线控制起落和衰减。保持主频恒定，拖动 Timeline 回到同一时刻即可重现相同的震动。自动时间一直向前走，不会随 Timeline 回拖。</p>
-<p>多个控制器同时启用时，取有效强度最大的一组参数，强度相同时取注册槽位较小者。强度或主频为 0、平移和旋转都为 0 的组不参与选择。当前组退出后，其余有效组自动接管。其他 NB 效果沿用各自的叠加规则。</p>
-<p>越界区域使用镜像取样，过大的位移或旋转会让边缘物体重复出现。暗角固定在输出画幅上。画面震动只影响 NB 合成时能采到的内容，后续绘制的 UI 不受影响。</p>
+<p>要让每次命中都朝同一方向，勾选手动时间，给时间录制线性曲线，让命中帧对应 0 秒。再用强度曲线控制起落和衰减。保持主频恒定，拖动 Timeline 回到同一时刻即可重现相同的震动。自动时间不会随 Timeline 回拖。波形按绝对时间乘以主频计算，播放中改变主频可能导致相位跳变。</p>
+<p>多个控制器同时启用时，取有效强度最大的一组参数，强度相同时取注册槽位较小者。强度或主频为 0、平移和旋转都为 0 的组不参与选择。当前组退出后，其余有效组按相同规则接管。不同组之间直接切换，没有过渡。其他 NB 效果沿用各自的叠加规则。</p>
+<h2>编辑模式预览</h2>
+<p>无需进入播放模式。在控制器中开启<strong>画面震动（UV）</strong>，保持<strong>手动时间</strong>关闭，即可在 Game 视图中预览震动，边看边调节强度、位移、主频和旋转幅度。</p>
+<p>要定格查看某一时刻的画面，勾选<strong>手动时间</strong>并设置<strong>时间（秒）</strong>。取消勾选即可恢复自动预览。</p>
+<h2>画面限制与建议</h2>
+<ul>
+  <li><strong>整屏清晰度。</strong>UV 震屏用屏色拷贝覆盖画面。若 NBPostProcess 开启了降分辨率采样，即使震幅很小，整屏也可能变模糊。点击控制器警告下的“定位到对应 Renderer”，在选中的 Universal Renderer Data 中把 NBPostProcess 的 <code>Down Sampling</code> 设为 <code>None</code>。修改前请评估全分辨率拷贝的带宽开销。</li>
+  <li><strong>边缘与视差。</strong>较大的位移或旋转会让边缘物体镜像重复，可减小位移和旋转幅度。UV 震屏只变换已渲染的画面，无法产生真实相机运动的空间视差，也无法显示原本在相机画幅外的场景内容。</li>
+  <li><strong>叠加顺序。</strong>暗角固定在输出画幅上。NB 合成之后绘制的 UI 不受震屏影响。</li>
+  <li><strong>混合强度。</strong>震动有效时 Uber 的输出 Alpha 为 1，与肌理等部分后处理叠加时可能改变原有效果的混合强度。建议对比震动开启、衰减和强度归零时的画面。</li>
+</ul>
 <h2>实现与回归</h2>
-<p>Manager 在 <code>LateUpdate</code> 读取控制器，计算一组波形和旋转正余弦。C# 和 HLSL 使用 <code>FLAG_BIT_UV_SHAKE</code>（位 14）。原 Uber 顶点阶段按渲染尺寸校正宽高比，片元阶段对越界 UV 镜像，之后再处理材质扰动和其他效果。单开时覆盖原图，关闭时保留原混合逻辑。</p>
-<p>复用原屏幕颜色和扰动图，没有新增全屏 Pass、中间纹理或屏色取样点。新增开销包括控制器筛选、波形计算、两组材质向量、一个双分量插值量和坐标变换。实际耗时以目标设备为准。</p>
+<p>各控制器在 <code>Update</code> 提交参数，Manager 在 <code>LateUpdate</code> 通过已有的 <code>EffectUpdater</code> 应用本帧最强组的波形和旋转正余弦，随后清空本帧选择。C# 和 HLSL 使用 <code>FLAG_BIT_UV_SHAKE</code>（位 14）。原 Uber 顶点阶段按渲染尺寸校正宽高比，片元阶段对越界 UV 镜像，之后再处理材质扰动和其他效果。没有有效震动时清除震屏标记，保留原混合逻辑。</p>
+<p>复用原屏幕颜色和扰动图，没有新增全屏 Pass、中间纹理或屏色取样点。新增开销包括控制器提交与比较、波形计算、两组材质向量、一个双分量插值量和坐标变换。实际耗时以目标设备为准。</p>
 <ol>
   <li>固定相机和输入，比较关闭、强度为 0、主频为 0 与基准画面；检查单轴、纯旋转和偏心旋转。</li>
   <li>横竖屏分别检查边缘。Timeline 跳到命中、衰减、再回到命中，比较两次命中画面。</li>

@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEditor;
 using UnityEditor.AnimatedValues;
 using System.Collections.Generic;
@@ -90,8 +92,6 @@ namespace NBShaderEditor
         };
 #endif
 
-        // 折叠状态属于 Inspector，不占用旧 Controller 序列化的 10 个 AnimBools 槽位。
-        private readonly AnimBool _uvShakeFoldout = new AnimBool();
         private static readonly string[] UVShakePropertyNames =
         {
             "uvShakeToggle", "uvShakeIntensity", "uvShakeAmplitude", "uvShakeFrequency",
@@ -181,14 +181,11 @@ namespace NBShaderEditor
 
         private void OnEnable()
         {
-            _uvShakeFoldout.value = ((PostProcessingController)target).uvShakeToggle;
-            _uvShakeFoldout.valueChanged.AddListener(Repaint);
             EnsureDefaultValuesObject();
         }
 
         private void OnDisable()
         {
-            _uvShakeFoldout.valueChanged.RemoveListener(Repaint);
             _defaultValuesSerializedObject = null;
             if (_defaultValuesObject != null)
             {
@@ -200,6 +197,7 @@ namespace NBShaderEditor
         public override void OnInspectorGUI()
         {
             PostProcessingController ppController = (PostProcessingController)target;
+            ppController.EnsureAnimBools();
             EnsureDefaultValuesObject();
             serializedObject.Update();
 
@@ -360,8 +358,14 @@ namespace NBShaderEditor
                     DrawPropertyWithReset("vignetteFill", "暗角填充度");
                 });
 
-            DrawToggleFoldOut(_uvShakeFoldout, "画面震动（UV）", serializedObject.FindProperty("uvShakeToggle"),
-                UVShakePropertyNames, drawBlock: _ =>
+            SerializedProperty uvShakeToggle = serializedObject.FindProperty("uvShakeToggle");
+            DrawToggleFoldOut(ppController.AnimBools[10], "画面震动（UV）", uvShakeToggle,
+                UVShakePropertyNames, drawEndChangeCheck: _ =>
+                {
+                    if (ppController.isActiveAndEnabled)
+                        ReflectMethod("SetToggles", ppController);
+                },
+                drawBlock: _ =>
                 {
                     DrawPropertyWithReset("uvShakeIntensity", "震动强度");
                     DrawPropertyWithReset("uvShakeAmplitude", "位移 XY（屏高 %）");
@@ -369,8 +373,13 @@ namespace NBShaderEditor
                     DrawPropertyWithReset("uvShakeRotation", "旋转幅度（度）");
                     DrawPropertyWithReset("uvShakeManualTime", "手动时间");
                     if (serializedObject.FindProperty("uvShakeManualTime").boolValue)
-                        DrawPropertyWithReset("uvShakeTime", "时间（秒）");
+                    {
+                        using (new EditorGUI.IndentLevelScope())
+                            DrawPropertyWithReset("uvShakeTime", "时间（秒）");
+                    }
                 });
+            if (uvShakeToggle.boolValue)
+                DrawUVShakeWarnings();
 
 #if CINIMACHINE_3_0
             SerializedProperty cameraShakeToggleProp = serializedObject.FindProperty("cameraShakeToggle");
@@ -403,6 +412,83 @@ namespace NBShaderEditor
 
             serializedObject.ApplyModifiedProperties();
 
+        }
+
+        private readonly List<UniversalRendererData> _downsampledRenderers = new List<UniversalRendererData>();
+
+        private void DrawUVShakeWarnings()
+        {
+            if (Event.current.type == EventType.Layout)
+                CollectDownsampledRenderers(_downsampledRenderers);
+
+            foreach (var renderer in _downsampledRenderers)
+            {
+                if (!renderer) continue;
+                string warning = NBPostProcessingLocalization.MakeInspectorContent("warning.uvShakeDownsampling",
+                    "UV 震屏使用降分辨率屏色纹理，可能导致整屏模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。").text;
+                EditorGUILayout.HelpBox(renderer.name + "\n" + warning, MessageType.Warning);
+                if (GUILayout.Button(NBPostProcessingLocalization.MakeInspectorContent(
+                        "button.selectUVShakeRenderer", "定位到对应 Renderer")))
+                {
+                    Selection.activeObject = renderer;
+                    EditorGUIUtility.PingObject(renderer);
+                }
+            }
+        }
+
+        private static void CollectDownsampledRenderers(List<UniversalRendererData> results)
+        {
+            results.Clear();
+            var pipeline = QualitySettings.renderPipeline != null
+                ? QualitySettings.renderPipeline : GraphicsSettings.currentRenderPipeline;
+            if (!(pipeline is UniversalRenderPipelineAsset)) return;
+
+            using var asset = new SerializedObject(pipeline);
+            var list = asset.FindProperty("m_RendererDataList");
+            int defaultIndex = asset.FindProperty("m_DefaultRendererIndex")?.intValue ?? 0;
+            if (list == null || defaultIndex < 0 || defaultIndex >= list.arraySize) return;
+            var defaultData = list.GetArrayElementAtIndex(defaultIndex).objectReferenceValue;
+
+            // 只读相机覆盖索引。直接访问 scriptableRenderer 可能触发 Renderer 的创建。
+            UniversalRendererData CheckRenderer(SerializedObject cameraData)
+            {
+                int index = cameraData?.FindProperty("m_RendererIndex")?.intValue ?? -1;
+                var data = index >= 0 && index < list.arraySize
+                    ? list.GetArrayElementAtIndex(index).objectReferenceValue : null;
+                var renderer = (data ? data : defaultData) as UniversalRendererData;
+                if (!renderer || results.Contains(renderer)) return renderer;
+                foreach (var feature in renderer.rendererFeatures)
+                {
+                    if (feature is NBPostProcess post && post && post.isActive && post.downSampling != Downsampling.None)
+                    {
+                        results.Add(renderer);
+                        break;
+                    }
+                }
+                return renderer;
+            }
+
+            foreach (var camera in Camera.allCameras)
+            {
+                if (camera.cameraType != CameraType.Game) continue;
+                camera.TryGetComponent<UniversalAdditionalCameraData>(out var data);
+                if (data && data.renderType == CameraRenderType.Overlay) continue;
+                using var cameraData = data ? new SerializedObject(data) : null;
+                if (!CheckRenderer(cameraData)) continue;
+
+                // 仅检查当前 Base 相机栈中的 Overlay，忽略未挂入相机栈的 Renderer。
+                var stack = cameraData?.FindProperty("m_Cameras");
+                if (stack == null) continue;
+                for (int i = 0; i < stack.arraySize; i++)
+                {
+                    var overlay = stack.GetArrayElementAtIndex(i).objectReferenceValue as Camera;
+                    if (!overlay || !overlay.isActiveAndEnabled ||
+                        !overlay.TryGetComponent<UniversalAdditionalCameraData>(out var overlayData) ||
+                        overlayData.renderType != CameraRenderType.Overlay) continue;
+                    using var serializedOverlay = new SerializedObject(overlayData);
+                    CheckRenderer(serializedOverlay);
+                }
+            }
         }
 
         public void DrawToggleFoldOut(AnimBool foldOutAnimBool, string label, SerializedProperty boolProperty,

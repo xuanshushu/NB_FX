@@ -19,6 +19,8 @@ inspector.property.uvShakeFrequency.label,主频（Hz）,Frequency (Hz),每秒�
 inspector.property.uvShakeRotation.label,旋转幅度（度）,Rotation (degrees),绕本控制器顶部设置的屏幕中心旋转，0 为仅平移。,Rotates around this controller's screen center. Set to zero for translation only.
 inspector.property.uvShakeManualTime.label,手动时间,Manual Time,开启后由时间字段驱动，可用于 Timeline 定格或回拖。,Drive time explicitly for Timeline scrubbing or freeze frames.
 inspector.property.uvShakeTime.label,时间（秒）,Time (s),给时间录制线性曲线可精确重复动作。固定值会定格。,Animate linearly for repeatable motion. Hold a value to freeze.
+inspector.warning.uvShakeDownsampling.label,UV 震屏使用降分辨率屏色纹理，可能导致整屏模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。,UV shake uses a downsampled screen texture and may blur the entire image. Set Down Sampling to None on NBPostProcess to preserve sharpness.,,
+inspector.button.selectUVShakeRenderer.label,定位到对应 Renderer,Select Renderer,,
 inspector.property.customScreenCenterTransform.label,屏幕中心跟随Transform,Screen Center Follow Transform,绑定后使用主相机计算 Transform 在 GameView 中的屏幕位置。,When assigned the Main Camera is used to calculate the Transform position in the Game View
 inspector.property.customScreenCenterPos.label,自定义屏幕中心,Custom Screen Center,以 GameView 为准的 Viewport 坐标：左下角为 (0 0)，右上角为 (1 1)；绑定 Transform 时只读。,Viewport coordinates based on the Game View: bottom-left is (0 0) and top-right is (1 1). Read-only while a Transform is assigned
 inspector.property.caFromDistort.label,材质扰动色散强度,Material Disturbance Chromatic Aberration Intensity,,
