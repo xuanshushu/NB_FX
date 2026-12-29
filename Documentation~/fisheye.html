@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NB 后处理：局部鱼眼</title>
+</head>
+<body>
+<h1>局部鱼眼</h1>
+<p>在已启用 <code>NBPostProcess</code> 的 Renderer 上，选中 <code>PostProcessingController</code>，勾选<strong>扭曲</strong>与<strong>径向模糊</strong>之间的<strong>局部鱼眼</strong>。无需进入 Play，直接在 Game 视图看效果。不需要扭曲贴图，也不需要开启“扭曲”。</p>
+<p>先用控制器顶部的<strong>自定义屏幕中心</strong>对准受击点，或给<strong>屏幕中心跟随 Transform</strong>指定目标，由主相机计算屏幕位置。中心使用 Viewport 坐标，左下角为 (0, 0)，右上角为 (1, 1)。同一控制器内其他使用屏幕中心的效果也会跟随。</p>
+<h2>控制器参数</h2>
+<table border="1" cellpadding="6">
+  <thead><tr><th scope="col">参数</th><th scope="col">范围</th><th scope="col">初始值</th><th scope="col">作用</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">形变强度</th><td>−1 到 1</td><td>0.7</td><td>正值放大中心，负值向中心收缩。0 时鱼眼不参与合成。</td></tr>
+    <tr><th scope="row">半径（屏高）</th><td>0 到 2</td><td>0.4</td><td>0.4 表示半径为屏高的 40%，横竖屏都按像素距离画圆。0 时关闭。</td></tr>
+    <tr><th scope="row">聚拢程度</th><td>1 到 8</td><td>1.5</td><td>数值越大，形变越集中在中心，外圈半径不变。</td></tr>
+    <tr><th scope="row">边缘羽化</th><td>0 到 1</td><td>0.25</td><td>数值越大，形变在靠近外圈时衰减得越柔和。0 保留基础衰减。</td></tr>
+  </tbody>
+</table>
+<h2>动画和叠加</h2>
+<ul>
+  <li>保持勾选，只给<strong>形变强度</strong>（<code>fishEyeIntensity</code>）打关键帧即可。以 0 开始和结束，穿过 0 可在放大与收缩之间切换。鱼眼不依赖时间，回拖时按当前参数计算。</li>
+  <li>组标题旁的 R 重置本组开关与四个参数，不重置顶部的屏幕中心或跟随目标。</li>
+  <li>多个控制器同时启用时，只使用有效强度绝对值最大的一组，包括方向、中心、半径、聚拢和羽化。相等时取注册槽位较小者。半径或强度归零后，其他有效控制器可接管。</li>
+  <li>与画面震动叠加时，先计算震动后的采样坐标，再处理鱼眼，最后采样材质扰动遮罩。鱼眼本身不移动相机，不增加渲染 Pass、屏幕拷贝或贴图采样。</li>
+  <li>放大时若局部发糊，检查相机使用的 Renderer，将 <code>NBPostProcess → Down Sampling</code> 设为 <code>None</code>。靠近屏幕边缘时，超出画面的取样会限制在屏幕内。</li>
+</ul>
+</body>
+</html>

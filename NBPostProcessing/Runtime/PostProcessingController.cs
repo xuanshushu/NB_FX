@@ -74,6 +74,17 @@ namespace NBShader
         public float distortSpeedMoveSpeed = -0.5f;//因为老的做法是没有X偏移的，只有Y的偏移，不改变量兼容老做法。
         private readonly int _distortSpeedTextureID = Shader.PropertyToID("_SpeedDistortMap");
         private readonly int _distortSpeedTextureStID = Shader.PropertyToID("_SpeedDistortMap_ST");
+
+        // 与贴图扭曲独立，复用本控制器的屏幕中心。正值放大，负值收缩。
+        public bool fishEyeToggle = false;
+        [Range(-1f, 1f)] public float fishEyeIntensity = 0.7f;
+        [Range(0f, 2f)] public float fishEyeRadius = 0.4f; // 以屏高为单位。
+        [Range(1f, 8f)] public float fishEyePower = 1.5f;
+        [Range(0f, 1f)] public float fishEyeFeather = 0.25f;
+
+        internal float EffectiveFishEyeIntensity =>
+            fishEyeToggle && fishEyeRadius > 0f ? Mathf.Clamp(fishEyeIntensity, -1f, 1f) : 0f;
+
         public bool radialBlurToggle = false;
         [Min(0f)]
         public float radialBlurFromDistort = 1f;
@@ -293,8 +304,12 @@ namespace NBShader
             SetBit(ref PostProcessingManager.radialBlurToggles,index,radialBlurToggle);
             SetBit(ref PostProcessingManager.vignetteToggles,index,vignetteToggle);
             if (index < PostProcessingManager.ControllerCapacity)
+            {
                 SetBit(ref PostProcessingManager.uvShakeToggles, index, uvShakeToggle);
+                SetBit(ref PostProcessingManager.fishEyeToggles, index, fishEyeToggle);
+            }
             _lastUVShakeToggle = uvShakeToggle;
+            _lastFishEyeToggle = fishEyeToggle;
 
     #if UNITY_EDITOR
             SetTexture();
@@ -315,7 +330,10 @@ namespace NBShader
             SetBit(ref PostProcessingManager.radialBlurToggles,index,false);
             SetBit(ref PostProcessingManager.vignetteToggles,index,false);
             if (index < PostProcessingManager.ControllerCapacity)
+            {
                 SetBit(ref PostProcessingManager.uvShakeToggles, index, false);
+                SetBit(ref PostProcessingManager.fishEyeToggles, index, false);
+            }
         }
 
         private bool _lastChormaticAberrationToggle = false;
@@ -329,6 +347,7 @@ namespace NBShader
         private bool _lastRadialBlurToggle= false;
         private bool _lastVignetteToggle= false;
         private bool _lastUVShakeToggle;
+        private bool _lastFishEyeToggle;
 
         bool checkIfToggleChanged(ref bool lastTogggle, bool currentToggle)
         {
@@ -450,6 +469,7 @@ namespace NBShader
             isToggleChanged |= checkIfToggleChanged(ref _lastRadialBlurToggle, radialBlurToggle);
             isToggleChanged |= checkIfToggleChanged(ref _lastVignetteToggle, vignetteToggle);
             isToggleChanged |= checkIfToggleChanged(ref _lastUVShakeToggle, uvShakeToggle);
+            isToggleChanged |= checkIfToggleChanged(ref _lastFishEyeToggle, fishEyeToggle);
             if (isToggleChanged)
             {
                 SetToggles();
@@ -464,6 +484,9 @@ namespace NBShader
             
             if (uvShakeToggle && index < PostProcessingManager.ControllerCapacity && _manager)
                 _manager.SubmitUVShake(this);
+
+            if (fishEyeToggle && index < PostProcessingManager.ControllerCapacity && _manager)
+                _manager.SubmitFishEye(this);
 
             if (chromaticAberrationToggle)
             {

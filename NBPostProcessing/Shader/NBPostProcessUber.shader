@@ -29,6 +29,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
             [HideInInspector] _NBPostProcessFlags("_NBPostProcessFlags", Integer) = 0
             [HideInInspector] _UVShakeTransform("UV Shake: offset XY, sin, cos", Vector) = (0,0,0,1)
             [HideInInspector] _UVShakePivot("UV Shake Pivot", Vector) = (0.5,0.5,0,0)
+            [HideInInspector] _FishEye("Fisheye: center XY, inverse radius, signed strength", Vector) = (0.5,0.5,1,0)
+            [HideInInspector] _FishEyeShape("Fisheye: power, feather", Vector) = (1,0,0,0)
             _ChromaticAberrationVector("色散矢量",Vector) = (1,0,0,0)
             
             _CustomScreenCenter("自定义屏幕中心",Vector) = (0.5,0.5,0,0)
@@ -144,6 +146,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     half4 _VignetteColor;
                     float4 _UVShakeTransform;
                     float4 _UVShakePivot;
+                    float4 _FishEye;
+                    float4 _FishEyeShape;
                 
                 CBUFFER_END
 
@@ -197,6 +201,28 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     bool shake = CheckLocalFlags(FLAG_BIT_UV_SHAKE);
                     // 逐像素镜像越界部分；颜色和材质扰动图必须使用同一套坐标。
                     if (shake) screenUV = 1.0 - abs(frac(IN.shakeUV * 0.5) * 2.0 - 1.0);
+
+                    // 在采样扰动遮罩之前变形，确保遮罩与屏幕颜色对齐。按像素计算距离，横竖屏均为圆形。
+                    half lensCoverage = 0.0h;
+                    UNITY_BRANCH
+                    if (CheckLocalFlags(FLAG_BIT_FISH_EYE))
+                    {
+                        float2 delta = screenUV - _FishEye.xy;
+                        float pixels = length(delta * _ScaledScreenParams.xy);
+                        float radius01 = pixels * (_FishEye.z / max(_ScaledScreenParams.y, 1.0));
+                        UNITY_BRANCH
+                        if (radius01 < 1.0)
+                        {
+                            // 只在圆内求幂。连续软化边缘，负向极值时也不会在边界折返。
+                            float t = 1.0 - radius01;
+                            float feather = t / (t + radius01 * _FishEyeShape.y);
+                            float amount = _FishEye.w * pow(t, _FishEyeShape.x) * feather;
+                            float scale = (1.0 - min(amount, 0.0)) / (1.0 + 3.0 * max(amount, 0.0));
+                            screenUV = saturate(screenUV + delta * (scale - 1.0));
+                            // 仅覆盖有形变的区域，亚像素位移渐入，避免降采样时出现硬圆边。
+                            lensCoverage = saturate(pixels * abs(scale - 1.0));
+                        }
+                    }
                     half2 distortUV = 0;
 
                     half4 color = 0;
@@ -211,8 +237,8 @@ Shader "XuanXuan/Postprocess/NBPostProcessUber"
                     // return half4(disturbanceMask,0,1);//上面两行合并
   
                     
-                    // 仅开启画面震动时也要覆盖原图，否则 SrcAlpha 会把变换后的颜色丢掉。
-                    color.a = shake ? 1.0h : SimpleSmoothstep(0,0.01,abs(disturbanceMask.x + disturbanceMask.y));
+                    // 震动覆盖整屏，鱼眼只覆盖局部，圆外保留原来的扰动混合。
+                    color.a = shake ? 1.0h : max(lensCoverage, SimpleSmoothstep(0,0.01,abs(disturbanceMask.x + disturbanceMask.y)));
                     screenUV += disturbanceMask;
                  
                     UNITY_BRANCH

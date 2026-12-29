@@ -35,6 +35,7 @@ namespace NBShader
         public const int FLAG_BIT_FLASHTEXTURE_POLLARCOORD = 1 << 12;
         public const int FLAG_BIT_FLASHTEXTURE = 1 << 13;
         public const int FLAG_BIT_UV_SHAKE = 1 << 14;
+        public const int FLAG_BIT_FISH_EYE = 1 << 16;
 
 
     }

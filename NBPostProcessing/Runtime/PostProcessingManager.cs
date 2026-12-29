@@ -109,6 +109,7 @@ namespace NBShader
             // 注册编辑器帧更新事件
             EditorApplication.update -= EditorUpdate;
 #endif
+            ResetFishEye();
             _uvShakeController = null;
             if (_lastIsUVShake)
             {
@@ -220,6 +221,7 @@ namespace NBShader
 
         private void ResetEffect()
         {
+            ResetFishEye();
             _uvShakeController = null;
             if (_lastIsUVShake)
             {
@@ -278,6 +280,7 @@ namespace NBShader
             {
                 isFirstUpdate = false;
                 _uvShakeController = null;
+                _fishEyeController = null;
                 return;
             }
             /*
@@ -321,9 +324,23 @@ namespace NBShader
             EffectUpdater(InitUVShake, UpdateUVShake, EndUVShake, ref _lastIsUVShake, effectiveUVShake);
             _uvShakeController = null;
 
+            // 勾选位保留给 Inspector，强度或半径归零时不单独开启合成。
+            int effectiveFishEye = _fishEyeController && _fishEyeController.isActiveAndEnabled &&
+                                   _fishEyeController.index < ControllerCapacity &&
+                                   Mathf.Abs(_fishEyeController.EffectiveFishEyeIntensity) > 0f
+                ? fishEyeToggles & (1 << _fishEyeController.index) : 0;
+            if (effectiveFishEye != 0 || _lastIsFishEye)
+            {
+                // 沿用 EffectUpdater，首次启用后复用委托，避免逐帧分配。
+                EffectUpdater(_initFishEye ??= InitFishEye, _updateFishEye ??= UpdateFishEye,
+                    _endFishEye ??= EndFishEye, ref _lastIsFishEye, effectiveFishEye);
+            }
+            _fishEyeController = null;
+
             bool hasEffect =
             (
                 effectiveUVShake |
+                effectiveFishEye |
                 chromaticAberrationToggles |
                 distortSpeedToggles |
 #if CINIMACHINE_3_0
@@ -467,6 +484,58 @@ namespace NBShader
         private void EndDistortSpeed()
         {
             flags.ClearFlagBits(NBPostProcessFlags.FLAG_BIT_DISTORT_SPEED);
+        }
+
+        #endregion
+
+        #region 局部鱼眼
+
+        private static readonly int FishEyeId = Shader.PropertyToID("_FishEye");
+        private static readonly int FishEyeShapeId = Shader.PropertyToID("_FishEyeShape");
+        public static int fishEyeToggles;
+        private bool _lastIsFishEye;
+        private PostProcessingController _fishEyeController;
+        private Action _initFishEye, _updateFishEye, _endFishEye;
+
+        internal void SubmitFishEye(PostProcessingController controller)
+        {
+            // 按绝对值选整组，保留符号和各自的中心。同强度时固定使用较小槽位。
+            float strength = Mathf.Abs(controller.EffectiveFishEyeIntensity);
+            if (!(strength > 0f)) return;
+
+            float best = _fishEyeController && _fishEyeController.isActiveAndEnabled
+                ? Mathf.Abs(_fishEyeController.EffectiveFishEyeIntensity) : 0f;
+            if (strength > best || (strength == best && controller.index < _fishEyeController.index))
+                _fishEyeController = controller;
+        }
+
+        private void InitFishEye()
+        {
+            flags.SetFlagBits(NBPostProcessFlags.FLAG_BIT_FISH_EYE);
+        }
+
+        private void UpdateFishEye()
+        {
+            var winner = _fishEyeController;
+            Vector2 center = winner.customScreenCenterPos;
+            material.SetVector(FishEyeId, new Vector4(center.x, center.y,
+                1f / Mathf.Clamp(winner.fishEyeRadius, 1e-5f, 2f), winner.EffectiveFishEyeIntensity));
+            material.SetVector(FishEyeShapeId, new Vector4(Mathf.Clamp(winner.fishEyePower, 1f, 8f),
+                Mathf.Clamp01(winner.fishEyeFeather), 0f, 0f));
+        }
+
+        private void EndFishEye()
+        {
+            if (flags.material)
+                flags.ClearFlagBits(NBPostProcessFlags.FLAG_BIT_FISH_EYE);
+        }
+
+        private void ResetFishEye()
+        {
+            _fishEyeController = null;
+            if (!_lastIsFishEye) return;
+            EndFishEye();
+            _lastIsFishEye = false;
         }
 
         #endregion

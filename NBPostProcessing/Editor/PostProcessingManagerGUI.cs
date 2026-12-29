@@ -18,6 +18,7 @@ namespace NBShaderEditor
             DrawToggle(Content("manager.chromaticAberration", "色散开关"),
                 PostProcessingManager.chromaticAberrationToggles);
             DrawToggle(Content("manager.distortion", "径向扭曲开关"), PostProcessingManager.distortSpeedToggles);
+            DrawToggle(Content("manager.fishEye", "局部鱼眼开关"), PostProcessingManager.fishEyeToggles);
             DrawToggle(Content("manager.radialBlur", "径向模糊开关"), PostProcessingManager.radialBlurToggles);
             #if CINIMACHINE_3_0
             DrawToggle(Content("manager.cameraShake", "震屏开关"), PostProcessingManager.cameraShakeToggles);

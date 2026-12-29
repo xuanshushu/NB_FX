@@ -4,6 +4,12 @@ inspector.header.parameters.label,后处理参数,Post-Processing Parameters,,
 inspector.property.manager.label,管理器,Manager,,
 inspector.foldout.chromaticAberrationToggle.label,色散,Chromatic Aberration,,
 inspector.foldout.distortSpeedToggle.label,扭曲,Distortion,,
+inspector.foldout.fishEyeToggle.label,局部鱼眼,Local Fisheye,使用顶部的屏幕中心或跟随目标。可单独开启，也可叠加贴图扭曲。,Uses the screen center or tracked target. Works with or without texture distortion.
+inspector.property.fishEyeIntensity.label,形变强度,Strength,正值放大中心，负值收缩中心。给此项打关键帧，回到 0 即还原。,Positive magnifies the center. Negative pinches it. Animate back to zero to restore the image.
+inspector.property.fishEyeRadius.label,半径（屏高）,Radius (screen height),0.5 表示半个屏幕高度。圆外不变，0 时关闭。,A radius of 0.5 is half the screen height. Pixels outside the circle are unchanged. Zero disables the effect.
+inspector.property.fishEyePower.label,聚拢程度,Power,越大越集中在中心，不改变外圈半径。,Higher values concentrate distortion toward the center without changing the outer radius.
+inspector.property.fishEyeFeather.label,边缘羽化,Feather,越大边缘过渡越柔和。0 只保留基础衰减。,Higher values soften the edge. Zero keeps the base falloff only.
+inspector.warning.fishEyeDownsampling.label,降采样可能使鱼眼区域模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。,Downsampling may blur the lens area. Set Down Sampling to None on NBPostProcess to preserve sharpness.,,
 inspector.foldout.radialBlurToggle.label,径向模糊,Radial Blur,,
 inspector.foldout.overlayTextureToggle.label,肌理叠加图,Texture Overlay,,
 inspector.foldout.flashToggle.label,反闪,Flash,,
@@ -78,6 +84,7 @@ inspector.button.selectCinemachineCamera.label,选择当前CinemachineCamera,Sel
 inspector.manager.controllerFlags.label,Controller索引标记,Controller Index Flags,,
 inspector.manager.chromaticAberration.label,色散开关,Chromatic Aberration Toggles,,
 inspector.manager.distortion.label,径向扭曲开关,Radial Distortion Toggles,,
+inspector.manager.fishEye.label,局部鱼眼开关,Local Fisheye Toggles,,
 inspector.manager.radialBlur.label,径向模糊开关,Radial Blur Toggles,,
 inspector.manager.cameraShake.label,相机震动开关,Camera Shake Toggles,,
 inspector.manager.uvShake.label,画面震动开关,Screen Shake Toggles,,

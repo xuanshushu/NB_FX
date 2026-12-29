@@ -73,6 +73,11 @@ namespace NBShaderEditor
             "distortSpeedMoveSpeed"
         };
 
+        private static readonly string[] FishEyePropertyNames =
+        {
+            "fishEyeToggle", "fishEyeIntensity", "fishEyeRadius", "fishEyePower", "fishEyeFeather"
+        };
+
         private static readonly string[] RadialBlurPropertyNames =
         {
             "radialBlurToggle",
@@ -266,6 +271,24 @@ namespace NBShaderEditor
                 });
 
 
+            SerializedProperty fishEyeToggle = serializedObject.FindProperty("fishEyeToggle");
+            DrawToggleFoldOut(ppController.AnimBools[11], "局部鱼眼", fishEyeToggle,
+                FishEyePropertyNames, drawEndChangeCheck: _ =>
+                {
+                    if (ppController.isActiveAndEnabled)
+                        ReflectMethod("SetToggles", ppController);
+                },
+                drawBlock: _ =>
+                {
+                    DrawPropertyWithReset("fishEyeIntensity", "形变强度");
+                    DrawPropertyWithReset("fishEyeRadius", "半径（屏高）");
+                    DrawPropertyWithReset("fishEyePower", "聚拢程度");
+                    DrawPropertyWithReset("fishEyeFeather", "边缘羽化");
+                });
+            if (fishEyeToggle.boolValue && !ppController.uvShakeToggle)
+                DrawDownsamplingWarnings("warning.fishEyeDownsampling",
+                    "降采样可能使鱼眼区域模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。");
+
             SerializedProperty radialBlurToggleProp = serializedObject.FindProperty("radialBlurToggle");
             DrawToggleFoldOut(ppController.AnimBools[2], "径向模糊", radialBlurToggleProp,
                 RadialBlurPropertyNames, drawEndChangeCheck:
@@ -379,7 +402,8 @@ namespace NBShaderEditor
                     }
                 });
             if (uvShakeToggle.boolValue)
-                DrawUVShakeWarnings();
+                DrawDownsamplingWarnings("warning.uvShakeDownsampling",
+                    "UV 震屏使用降分辨率屏色纹理，可能导致整屏模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。");
 
 #if CINIMACHINE_3_0
             SerializedProperty cameraShakeToggleProp = serializedObject.FindProperty("cameraShakeToggle");
@@ -416,7 +440,7 @@ namespace NBShaderEditor
 
         private readonly List<UniversalRendererData> _downsampledRenderers = new List<UniversalRendererData>();
 
-        private void DrawUVShakeWarnings()
+        private void DrawDownsamplingWarnings(string key, string fallback)
         {
             if (Event.current.type == EventType.Layout)
                 CollectDownsampledRenderers(_downsampledRenderers);
@@ -424,8 +448,7 @@ namespace NBShaderEditor
             foreach (var renderer in _downsampledRenderers)
             {
                 if (!renderer) continue;
-                string warning = NBPostProcessingLocalization.MakeInspectorContent("warning.uvShakeDownsampling",
-                    "UV 震屏使用降分辨率屏色纹理，可能导致整屏模糊。建议将 NBPostProcess 的 Down Sampling 设为 None。").text;
+                string warning = NBPostProcessingLocalization.MakeInspectorContent(key, fallback).text;
                 EditorGUILayout.HelpBox(renderer.name + "\n" + warning, MessageType.Warning);
                 if (GUILayout.Button(NBPostProcessingLocalization.MakeInspectorContent(
                         "button.selectUVShakeRenderer", "定位到对应 Renderer")))
@@ -576,6 +599,7 @@ namespace NBShaderEditor
             var propertyNames = new List<string> { "customScreenCenterTransform", "customScreenCenterPos" };
             propertyNames.AddRange(ChromaticAberrationPropertyNames);
             propertyNames.AddRange(DistortPropertyNames);
+            propertyNames.AddRange(FishEyePropertyNames);
             propertyNames.AddRange(RadialBlurPropertyNames);
             propertyNames.AddRange(OverlayTexturePropertyNames);
             propertyNames.AddRange(FlashPropertyNames);
